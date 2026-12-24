@@ -215,11 +215,14 @@ def target_sets(n_arms, n_portraits, seed, strokes=32, file=None, start=0, every
 
 
 # --- the experiment ---------------------------------------------------------------------------------
+JEPAS = ("frozen", "jepa", "jepa_ft", "jepa_true")
+
+
 def build(name, z, extra, a, dev):
     A = len(z)
     if name == "open":
         return None
-    if name in ("frozen", "jepa", "jepa_ft", "jepa_true"):
+    if name in JEPAS:
         m = JEPAModel(A, a.ckpt, dev, learn=("z", "weights") if name == "jepa_ft" else ("z",))
         m.learns = name in ("jepa", "jepa_ft")
         if name == "jepa_true":
@@ -230,7 +233,7 @@ def build(name, z, extra, a, dev):
     return {"renderer": RendererModel, "strong": StrongRenderer, "play": PlayRenderer, "simfit": FittedSimulator}[name](A, a.size, dev)
 
 
-def run(a, dev):
+def run(a, drawn_dev):
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     log = dict(args=vars(a), wide_play=sim.WIDE, rows=[], fits=[])
@@ -245,6 +248,7 @@ def run(a, dev):
         for name in a.conditions:
             if name == "oracle_z" and extra is None:
                 continue  # the same as the oracle
+            dev = a.jepa_device if name in JEPAS else drawn_dev
             arm, wm, t0 = SimArm(z, extra, seed + 1, a.size), build(name, z, extra, a, dev), time.time()
             seen = []
             for p in range(a.portraits):
@@ -257,8 +261,8 @@ def run(a, dev):
                     b, c, t = (torch.cat(x, 1) for x in zip(*[(s[:, :-1], k, s[:, 1:]) for s, k in seen]))
                     f = wm.update(b.float(), c, t.float(), seed=1000 * seed + p)
                     log["fits"].append(dict(condition=name, seed=seed, after_portrait=p + 1, **f))
-                print(f"seed {seed} {name:9s} portrait {p + 1:2d}  page {torch.tensor(page).median():.3f}  "
-                      f"own {torch.tensor(own).median():.3f} mm  {time.time() - t0:.0f}s", flush=True)
+                print(f"seed {seed} {name:9s} portrait {p + 1:2d}  page {torch.tensor(page).quantile(.5):.3f}  "
+                      f"own {torch.tensor(own).quantile(.5):.3f} mm  {time.time() - t0:.0f}s", flush=True)
             (out / "log.json").write_text(json.dumps(log, indent=0))
     summary(out)
     plot(out)
@@ -285,11 +289,11 @@ def summary(out):
         print(f"\n{key}: median over arms (10%-90% of arms); late = portraits {P // 2 + 1}-{P}")
         for c, v in t.items():
             q = late[c]
-            print(f"  {c:9s} first {v[:, 0].median():.3f}  late {q.median():.3f} ({q.quantile(.1):.3f}-{q.quantile(.9):.3f})")
+            print(f"  {c:9s} first {v[:, 0].quantile(.5):.3f}  late {q.quantile(.5):.3f} ({q.quantile(.1):.3f}-{q.quantile(.9):.3f})")
         for x, y in (("renderer", "oracle"), ("strong", "oracle"), ("play", "oracle"), ("open", "jepa"), ("renderer", "jepa"), ("renderer", "jepa_ft"), ("frozen", "jepa")):
             if x in t and y in t:
                 d = late[x] - late[y]
-                print(f"  {x} minus {y}: median {d.median():+.3f} mm, {(d > 0).sum()} of {len(d)} arms above 0")
+                print(f"  {x} minus {y}: median {d.quantile(.5):+.3f} mm, {(d > 0).sum()} of {len(d)} arms above 0")
 
 
 STYLE = dict(open=("Open loop", "#8a8a86"), frozen=("Frozen JEPA", "#eda100"), renderer=("Refitted renderer (control)", "#2a78d6"),
@@ -309,20 +313,22 @@ def plot(out):
     ends = []
     for c, v in t.items():
         name, col = STYLE[c]
-        x, m = range(1, v.shape[1] + 1), v.median(0).values
+        x, m = range(1, v.shape[1] + 1), v.quantile(.5, 0)
         ax.fill_between(x, v.quantile(.25, 0), v.quantile(.75, 0), color=col, alpha=.12, lw=0)
         ax.plot(x, m, color=col, lw=2, marker="o", ms=4, label=name)
-        ends.append([m[-1].item(), name, col])
+        ends.append([m[-1].item(), name, col, m[-1].item()])
     top = ax.get_ylim()[1]
     ends.sort()
     for i in range(1, len(ends)):
         ends[i][0] = max(ends[i][0], ends[i - 1][0] + .045 * top)
-    for y, name, col in ends:
-        ax.text(v.shape[1] + .2, y, name, color="#333330", fontsize=8.5, va="center")
+    for y, name, col, at in ends:
+        ax.plot([v.shape[1] + .12, v.shape[1] + .45], [at, y], color=col, lw=1.2, clip_on=False)
+        ax.text(v.shape[1] + .55, y, name, color="#333330", fontsize=8.5, va="center")
     ax.set(xlabel="Portrait number", ylabel="Distance from the target drawing (mm)", ylim=(0, top), xlim=(.8, v.shape[1] + .1),
            xticks=list(range(1, v.shape[1] + 1)))
-    ax.set_title(f"Line: median of {a['arms']} arms, each averaged over {a['seeds']} seeds. Band: middle half of the arms.\n"
-                 f"Extra error outside the simulator's arm model: {a['extra']}" + (f", {a['extra_mm']} mm" if a["extra"] != "none" else ""),
+    play = "wide (x 1.8, y 3.0 mm)" if log.get("wide_play") else "default (1.0 mm)"
+    ax.set_title(f"Line: median of {len(v)} arms, {a['seeds']} seed{'s' * (a['seeds'] > 1)} each. Band: middle half of the arms.\n"
+                 f"Gear play: {play}. Error outside the arm model: {a['extra']}" + (f", {a['extra_mm']} mm" if a["extra"] != "none" else ""),
                  fontsize=9, loc="left", color="#555550")
     ax.grid(axis="y", color="#e6e6e2", lw=.8)
     ax.spines[["top", "right"]].set_visible(False)
@@ -353,12 +359,12 @@ if __name__ == "__main__":
     ap.add_argument("--execute", type=int, default=5, help="strokes drawn before planning again")
     ap.add_argument("--method", default="gd", choices=["gd", "cem", "mix"])
     ap.add_argument("--steps", type=int, default=30)
-    ap.add_argument("--device", help="cpu is several times faster for a small JEPA while the GPU is busy")
+    ap.add_argument("--jepa-device", default="cpu", help="for a small JEPA the CPU is about 7 times faster than MPS")
     a = ap.parse_args()
-    dev = a.device or ("mps" if torch.backends.mps.is_available() else "cpu")
+    dev = "mps" if torch.backends.mps.is_available() else "cpu"
     if dev == "mps":  # stay under about 1.5 GB on the GPU: this machine is short of memory
         torch.mps.set_per_process_memory_fraction(1.5e9 / torch.mps.recommended_max_memory())
-    if a.targets and not a.plot and a.start < 300 and {"frozen", "jepa", "jepa_ft", "jepa_true"} & set(a.conditions):
+    if a.targets and not a.plot and a.start < 300 and set(JEPAS) & set(a.conditions):
         ap.error("train_wm.py learns from drawings 0-299 of prep_catdog: add --start 300 --every 1")
     if a.plot:
         summary(a.plot)

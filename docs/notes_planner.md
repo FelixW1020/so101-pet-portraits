@@ -99,16 +99,16 @@ planned 2 arms at a time at the default size.
 
 | condition | portrait 1 | portraits 6-10 |
 |---|---|---|
-| open loop | 0.920 | 0.849 (0.711-1.406) |
-| plain calibration, refitted | 0.920 | 0.411 (0.379-0.556) |
-| stronger calibration (12 x 12 grid) | 0.920 | 0.384 (0.349-0.525) |
-| simulator equations, z fitted | 0.876 | 0.362 (0.341-0.447) |
-| oracle without the ripple | 0.354 | 0.361 (0.334-0.438) |
-| oracle | 0.244 | 0.244 (0.230-0.325) |
+| open loop | 0.929 | 0.864 (0.711-1.406) |
+| plain calibration, refitted | 0.930 | 0.420 (0.379-0.556) |
+| stronger calibration (12 x 12 grid) | 0.930 | 0.397 (0.349-0.525) |
+| simulator equations, z fitted | 0.886 | 0.369 (0.341-0.447) |
+| oracle without the ripple | 0.356 | 0.366 (0.334-0.438) |
+| oracle | 0.245 | 0.248 (0.230-0.325) |
 
-Control minus oracle: 0.163 mm, above 0 for 8 of 8 arms. The control learns all it can from ONE portrait
+Control minus oracle: 0.169 mm, above 0 for 8 of 8 arms. The control learns all it can from ONE portrait
 and is flat after that. A learning curve that improves over ten portraits needs something that is slow to
-learn, and nothing here is. With each stroke held against its own target the gap is 0.201 mm.
+learn, and nothing here is. With each stroke held against its own target the gap is 0.205 mm.
 
 **Two play numbers close the gap** (geometry only, CPU, 40 arms, 32 strokes each, 80 real sketches, controls
 fitted to 320 noise-free strokes; plans now also refined on line distance, so numbers differ a little from
@@ -192,3 +192,119 @@ CPU, so use `--device cpu` for small checkpoints.
         --conditions open renderer play oracle frozen jepa jepa_ft jepa_true
 
 Drawings 300-399, the only ones the JEPA has not trained on, are all dogs.
+
+## 23 Dec 2026, evening: `runs/wide16/wm.pt` (6,000 steps, ARM_PLAY=wide)
+
+All of this uses ARM_PLAY=wide, also for the pretend arm. `pic16` is dropped.
+
+**Step 1, how much is left for the JEPA?** See the two "wide" rows of the table above. Without an extra error:
+plain calibration 0.640 mm, stronger 0.638, plain + two play numbers 0.247, true z 0.237. So 0.386 mm is
+left above a plain calibration and 0.007 mm above calibration + play.
+
+**Step 2, fitting z through the JEPA from photos and commands alone.** 8 unseen arms; 10 portraits of held-out
+sketches drawn open loop; N strokes taken at random from those 320; tested on 32 strokes per arm of an 11th
+sketch. The calibrations got the same photos and the same number of steps. One score for all: their expected
+page goes through the JEPA's encoder and then through the offset score of `train_wm.py` (the 81 shifted pages
+are cached; the cached score differs from the original by under 0.001 mm). Median over arms (range), mm:
+
+| strokes | JEPA, z fitted | plain calibration | calibration + play |
+|---|---|---|---|
+| 0 | 1.75 (1.45-3.99) | 2.00 (as commanded) | 2.00 (as commanded) |
+| 8 | 1.19 (0.77-1.80) | 1.04 (0.77-1.43) | 0.43 (0.31-0.49) |
+| 32 | 1.00 (0.73-1.05) | 0.86 (0.75-1.23) | 0.31 (0.26-0.47) |
+| 96 | 0.95 (0.70-1.13) | 0.96 (0.57-1.44) | 0.33 (0.25-0.44) |
+| 320 | 0.88 (0.75-1.03) | 0.97 (0.45-1.35) | 0.33 (0.21-0.36) |
+
+JEPA told the true z: 0.95 (0.61-0.99); another arm's z: 2.57. The simulator with the true z and no noise: 0.29.
+So the z-fit works and by ~96 strokes is as good as the true z. After that the network's own precision is the
+limit. It ties with a plain calibration and is 2.7 times worse than calibration + play after 320 strokes.
+Error of fitted z after 320 strokes (1 = nothing learned): rotation 0.14, offset 0.22, scale 0.24, width 0.43,
+backlash 0.44, press 0.89, warp 1.24, lag 1.93. Unlike pic16 it now learns some of the backlash. But it hardly
+uses it: true z with only the backlash set to average scores 1.00 instead of 0.95.
+
+**Planner on wide16** (true z, 8 arms, 160 strokes, noise-free line against its own target): commands = targets
+1.179 mm, oracle's plan 0.214, Adam 15 / 30 steps 0.732 / 0.714, Adam 30 one stroke ahead 0.659, CEM 6 x 48
+0.784, one stroke ahead 0.639. The oracle's command now beats the uncorrected one for 77% of strokes (pic16:
+59%), but the JEPA still likes its own plans better than the oracle's in 100% of Adam plans. Kept the same
+planner for every condition: Adam, 5 ahead, 30 steps.
+
+**Weight update, checked before the experiment** (4 of these arms, ripple 0.6 mm; learning rate judged by photo
+loss on 32 strokes that were not used; the experiment uses other arms):
+
+| | offset score | held-out photo loss |
+|---|---|---|
+| 32 strokes: z only | 1.10 | 0.1284 |
+| 32 strokes: + weights, 3e-5 / 1e-4 / 3e-4 / 1e-3 | 1.09 / 1.09 / 1.09 / 1.21 | 0.1307 / 0.1376 / 0.1389 / 0.1549 |
+| 288 strokes: z only | 0.85 | 0.1146 |
+| 288 strokes: + weights, same rates | 0.84 / 0.81 / 0.88 / 1.09 | 0.1096 / 0.1108 / 0.1144 / 0.1321 |
+| 288 strokes: plain calibration / + play | 0.90 / 0.55 | |
+
+3e-5 (the value set before any trained network existed) had the lowest held-out loss and is kept. With one
+portrait the weight update makes the held-out loss worse; with nine it helps by 4%.
+
+**Step 3, ten portraits with the JEPA** (`runs/learn/wide16_ripple`). SMALL: 4 arms (none of those above), 1 seed,
+held-out sketches, ripple 0.6 mm, same targets and noise for all. Whole-page distance, median over arms
+(10-90%), mm:
+
+| condition | portrait 1 | portraits 6-10 |
+|---|---|---|
+| open loop | 1.216 | 1.192 (1.093-1.635) |
+| JEPA frozen (z = 0) | 1.134 | 1.032 (0.990-1.468) |
+| JEPA told the true z | 0.677 | 0.620 (0.604-0.675) |
+| JEPA, z refitted | 1.134 | 0.614 (0.595-0.656) |
+| JEPA, z + weights | 1.134 | 0.596 (0.572-0.641) |
+| plain calibration | 1.214 | 0.603 (0.548-0.696) |
+| stronger calibration | 1.214 | 0.584 (0.519-0.652) |
+| calibration + play | 1.146 | 0.399 (0.368-0.428) |
+| oracle | 0.316 | 0.301 (0.286-0.311) |
+
+- True: the drawings improve because the world model learned from its own strokes (refitted beats frozen on 4 of
+  4 arms, by 0.40 mm).
+- Not true: that this is more than a calibration fix. The JEPA ties with a plain calibration (2 of 4 arms each
+  way) and loses to calibration + play on 4 of 4 arms.
+- All of the learning happens after portrait 1. Nothing improves from portrait 3 to 10 in any condition.
+- Held stroke by stroke against its own target the JEPA is slightly behind: 0.902 (z) and 0.868 (z + weights)
+  against 0.803 for the plain calibration.
+
+**Mistake found: medians were slightly low.** `torch.median` gives the lower of the two middle values when their
+number is even. `learn_sim.py` now uses a true median, and the ripple and step 3 tables above were recomputed.
+The step 2 table was rerun. The geometry tables (40 arms), the weight-update table (4 arms) and the tests before
+the evening still have the lower middle value; it applies to every row of a table alike.
+
+**Step 3 again with four more arms** (`runs/learn/wide16_ripple_b`, arm seed 556, other targets and noise; five
+conditions). Pooled, 8 arms, 1 seed each (`runs/learn/wide16_ripple_8arms`, plot inside), median (10-90%), mm:
+
+| condition | portrait 1 | portraits 2-5 | portraits 6-10 | 6-10, each stroke against its own target |
+|---|---|---|---|---|
+| open loop | 1.018 | 1.093 | 1.101 (0.645-1.459) | 1.684 |
+| JEPA, z refitted | 0.985 | 0.629 | 0.604 (0.504-0.643) | 0.900 |
+| plain calibration | 1.017 | 0.581 | 0.525 (0.439-0.650) | 0.684 |
+| calibration + play | 0.985 | 0.388 | 0.382 (0.366-0.428) | 0.481 |
+| oracle | 0.285 | 0.274 | 0.275 (0.241-0.308) | 0.354 |
+
+**The JEPA loses.** To the plain calibration on 6 of 8 arms (median 0.07 mm; stroke by stroke 7 of 8 arms, 0.17 mm),
+to calibration + play on 8 of 8 (0.23 mm; stroke by stroke 0.37 mm). The first four arms alone looked like a tie.
+On the four new arms, which start with a small error (open loop 0.72 mm), the JEPA gains little over open loop:
+its own imprecision is about as large as the error it should remove.
+
+What would have to be true for the claim to hold: (1) the network must place a line to about 0.3 mm, not 0.8-0.9;
+(2) the real arm must have an error that calibration + play + a bending grid cannot describe. With this ripple that
+leaves 0.11 mm in the default-play geometry table. Both can be measured before any more JEPA training: draw a few
+sheets with the real arm, fit the three calibrations, look at what is left.
+
+**Not tuned to win.** Same planner, steps and photos for all. Changed for the JEPA: the 4-photo goal (no measured
+gain) and running it on the CPU. Chosen on other arms: nothing; the 3e-5 learning rate was only confirmed.
+
+**Problems found in `sim.py`, `model.py`, `train_wm.py`** (not edited):
+- `train_wm.py` holds out sketches 300-399. All 100 are dogs; all 200 cats are in the training set. So nothing
+  here tests the JEPA on an unseen cat.
+- `as_commanded_offset` is the mean shift of the points, not the embedding score the JEPA gets. On the same strokes
+  the first reads 2.23 mm and the second 2.00, so the JEPA's lead is slightly overstated.
+- With `picture=True`, `predict` draws the stroke with many small operations: 2.1 s per planner step on MPS, 0.27 s
+  on the CPU. `sim.ideal` with 40 strokes in one call makes MPS keep 1.1 GB; `chunk=3` in `sim.render` avoids it.
+
+**Scripts.** `checks/headroom.py` (step 1), `checks/fit_z.py cpu` (step 2), `checks/weight_update.py cpu`,
+`checks/jepa_planner.py CKPT plan`. Set ARM_PLAY=wide for wide16.
+
+**Not done.** Several seeds per arm with the JEPA; JEPA conditions without the ripple; `jepa_ft`, `frozen` and
+`jepa_true` on the second four arms; the calibration with play AND grid as a condition in the photo experiment.
