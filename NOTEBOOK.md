@@ -172,7 +172,14 @@ for something the brush does: a brush without memory scored 0.40 and 0.52, a wro
 - *Failed:* fitting one height offset per pair of copies. It makes the two leftovers opposites, so a brush with
   memory scored -0.06 instead of 0.21.
 - Now: what looks like a small arm error (sideways, along, deeper, deeper at one end) is removed from each copy
-  on its own before the two are compared. Limits have to be set again on the real session's strokes.
+  on its own before the two are compared.
+- *Failed:* on the real session's strokes with hidden arm height errors (4 seeds each), the brush without memory
+  scores 0.02-0.22 and the one with memory 0.07-0.31. They overlap, so no limit works. The 9 of 12 reported
+  earlier was for an arm with no height errors and does not carry over. `gate.py` must not be used to decide.
+
+**Direct test of memory (`memory_test.py`), being checked.** The same stroke after a light and after a heavy one,
+twice, in opposite orders. The arm's repeatable errors cancel and no formula is needed. First 3 made-up sessions
+per brush: memory never noticed (p 0.28-0.88). 20 sessions per brush are running.
 
 **Checks of mine that proved nothing:** `check.py --rig` and `--brush` do not exist, and the script ignored them and
 exited with success. Unknown options now fail. The right ones: 18 of 18 and 8 of 8 pass.
