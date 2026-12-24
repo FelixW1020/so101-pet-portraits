@@ -468,13 +468,19 @@ def main():
     ap.add_argument("--speed", type=float, default=DRAW_MM_S, help="mm/s on the paper (a stroke's own speed in the .json wins)")
     ap.add_argument("--sheet", type=int, nargs="+", help="only these sheets of a session")
     ap.add_argument("--no-hold", action="store_true", help="brush: do not correct the height from the encoders while drawing")
-    ap.add_argument("--press", type=float, default=PRESS, help="cm below first touch")
+    ap.add_argument("--press", type=float, help=f"cm below first touch (default {PRESS}, on the iPad 0.3)")
     ap.add_argument("--no-photo", action="store_true")
+    ap.add_argument("--ipad", action="store_true", help="on the iPad: no camera, no sheets to change")
     ap.add_argument("--bar", type=float, default=100.0, help="measured length of the sheet's 100 mm bar")
     ap.add_argument("--out", default=str(HERE / "out"))
     ap.add_argument("--i-may-move-the-arm", action="store_true", help="only with Felix's go-ahead, somebody at the table")
     a = ap.parse_args()
     s, (ctrls, labels, info) = Setup.load(), load(a.strokes)
+    if a.ipad != (s.surface > 0):
+        sys.exit("setup.json says the page lies " + ("on the iPad: add --ipad." if s.surface else "on the table: `page.py --ipad --pen CM --save` for the iPad."))
+    if a.press is None:
+        import ipad
+        a.press = ipad.PRESS if a.ipad else PRESS
     pick = [i for i, m in enumerate(labels) if not a.sheet or m.get("sheet") in a.sheet][:a.first]
     if not pick:
         sys.exit("No strokes on those sheets.")

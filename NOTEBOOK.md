@@ -3,10 +3,13 @@
 Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (23 Dec 2026)
+- **Drawing on the iPad first (Felix, 23 Dec, late evening).** Paper, brush and printing are on hold. Page, tag finding and
+  arm code are written and pass in simulation; nothing has run on the real iPad, camera or arm. Next: `arm/SESSION_IPAD.md`.
+  On glass there is no ink, so the brush-memory question does not arise there: see the iPad entry below.
 - Simulator works (`sim.py`).
 - **Changed to a brush pen (Felix, 23 Dec).** With a marker the JEPA was not needed: a 14-number calibration
   was as good as a perfect model in simulation. Now: calibration for the arm, JEPA for the brush.
-- **Next is the first arm session** (`arm/SESSION.md`): marker, then 96 brush strokes. `memory_test.py` decides from
+- **On hold: the paper session** (`arm/SESSION.md`): marker, then 96 brush strokes. `memory_test.py` decides from
   the real strokes whether the brush remembers earlier ones, which is what a JEPA would be for. `gate.py` failed: do not use.
 - Arm code (`arm/`, `docs/notes_arm.md`) is ready and dry-run only. Reviewed three times by the second session, nothing
   open at 9aac0b1. After a stop with a bad reading it may say the pen is still on the paper when it is up: left so on purpose.
@@ -204,3 +207,33 @@ exited with success. Unknown options now fail. The right ones: 18 of 18 and 8 of
 - Steering the brush height by the joint readings.
 - That the simulator's errors resemble the real arm's.
 - That 32 strokes per portrait are enough to learn from.
+
+**iPad instead of paper (late evening).** `ipad/` serves a page with a 120 mm square, six ArUco tags in the side margins and
+every pen move logged. `arm/ipad.py` stands in for the camera: it returns the page as an image and the exact strokes.
+
+![page](docs/img/06_ipad_page.png)
+
+*Finding the iPad.* First from its tags and the hand-video project's old camera calibration, then exactly by five taps the
+iPad itself reports. The taps also pair the camera with the arm, so afterwards the tags alone find a pushed iPad: within
+0.2 mm on made-up pictures. The rough step looks as good there (0.2 mm) only because the made-up camera never moved.
+
+*What failed first.*
+- Saved glass height was 7 mm wrong: touches counted from the glass, the plane from the table. Found because strokes were refused.
+- The place my search liked (28 cm out, 62.5 deg) ran out of reach once the simulated elbow hung loose. The search
+  only counted a 2 cm sag. A scan with the sag included gave 26.5 cm and 60 deg: at least 20 deg of joint margin.
+  **The paper placement in `setup.json` (26 cm, 67.5 deg) fails the same scan at paper height too, in 5 of 6 loose-elbow
+  cases. 26.5 cm and 60 deg passes there as well (20 deg or more): `page.py --search` must count the sag before paper is used.**
+- A press of 0.2 cm left 3 of 16 strokes broken on the likely arm; 0.3 cm left none.
+- My check first joined strokes by order, so one broken stroke shifted all the rest and read as 36 mm off.
+- For a loose elbow I relaxed the check: up to 3 of 16 strokes may break there. That is a known weakness, not a pass.
+
+*Simulated dog* (left wanted, right drawn; top the likely arm, bottom a loose elbow): 32 strokes, 4.9 min, line off by
+0.77 mm (likely arm, none broken) and 1.09 mm (loose elbow, 5 broken). The sketch comes from ControlSketch, not from our
+artist, which is still untrained. Its licence is not stated: do not publish it.
+
+![dog](docs/img/05_ipad_simulated.png)
+
+*What the iPad cannot answer.* A drawn line there has no ink and no memory, so there is nothing for a brush JEPA to learn.
+What is left to learn is the arm, where the plain calibration beat the JEPA in simulation (0.53 against 0.60 mm). What it
+gives: exact real strokes by the hundred, with no paper to change, so that comparison can be run on the real arm.
+

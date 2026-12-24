@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Pet portraits</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #go { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 20px 36px; font: 22px -apple-system, sans-serif; border: 0; border-radius: 14px; background: #111; color: #fff; }
+</style></head><body><canvas id="ink"></canvas><button id="go">Tap for full screen</button>
+<script>
+// Everything is in mm from the middle of the screen, x right, y down; strokes are reported as fractions of the
+// 120 mm drawing square, like the paper version. The TOP edge of the screen lies nearest the arm.
+// An 11-inch iPad has 264 pixels an inch and 2 pixels a point: 132 points an inch. The 100 mm bar checks it.
+const PXMM = Number(new URLSearchParams(location.search).get("pxmm")) || 132 / 25.4;
+const TAGS = /*TAGS*/[], TAG_MM = /*TAG_MM*/0, PAGE = 120;
+const cv = document.getElementById("ink"), g = cv.getContext("2d");
+let state = { clear: 0, width: 1.2, paper: "#c8c8c8" }, strokes = [];
+const live = new Map();
+const post = (events) => fetch("/ev", { method: "POST", body: JSON.stringify({ events }), keepalive: true }).catch(() => {});
+
+function setup() {
+  const d = devicePixelRatio || 1;
+  cv.width = innerWidth * d; cv.height = innerHeight * d;
+  g.setTransform(PXMM * d, 0, 0, PXMM * d, innerWidth * d / 2, innerHeight * d / 2);
+}
+function redraw() {
+  const W = innerWidth / PXMM, H = innerHeight / PXMM;
+  g.fillStyle = state.paper; g.fillRect(-W / 2, -H / 2, W, H);
+  g.strokeStyle = "#a4a4a4"; g.lineWidth = 0.2; g.strokeRect(-PAGE / 2, -PAGE / 2, PAGE, PAGE);
+  g.fillStyle = "#000";
+  for (const t of TAGS) {
+    const c = TAG_MM / 6;
+    t.bits.forEach((b, k) => { if (b) g.fillRect(t.x - TAG_MM / 2 + (k % 6) * c, t.y - TAG_MM / 2 + Math.floor(k / 6) * c, c + 0.02, c + 0.02); });
+  }
+  g.fillStyle = "#707070"; g.textAlign = "center"; g.font = "4px -apple-system, sans-serif";
+  g.fillText("\u25B2  this edge nearest the arm  \u25B2", 0, -PAGE / 2 - 6);
+  g.fillRect(-50, PAGE / 2 + 6, 100, 0.6); g.fillText("100 mm", 0, PAGE / 2 + 12);
+  for (const s of strokes) for (let i = 0; i < s.length; i++) segment(s[Math.max(i - 1, 0)], s[i]);
+}
+// A Pencil's own pressure makes the line 0.5 to 4 mm wide. A finger or a soft stylus has none: one width.
+function segment(a, b) {
+  g.strokeStyle = "#111"; g.lineCap = "round"; g.lineWidth = b[3];
+  g.beginPath(); g.moveTo((a[0] - 0.5) * PAGE, (a[1] - 0.5) * PAGE); g.lineTo((b[0] - 0.5) * PAGE + 1e-3, (b[1] - 0.5) * PAGE); g.stroke();
+}
+function point(e) {
+  const pen = e.pointerType === "pen";
+  return [(e.clientX - innerWidth / 2) / PXMM / PAGE + 0.5, (e.clientY - innerHeight / 2) / PXMM / PAGE + 0.5,
+          pen ? e.pressure : null, pen ? 0.5 + 3.5 * e.pressure : state.width, Math.round((performance.timeOrigin + e.timeStamp) * 10) / 10]
+    .map((v, k) => (v === null || k === 4 ? v : Math.round(v * 1e5) / 1e5));
+}
+function down(e) {
+  if (e.target.id === "go") return;
+  e.preventDefault();
+  const p = point(e), s = [p];
+  live.set(e.pointerId, s); strokes.push(s); segment(p, p);
+  post([{ type: "down", kind: e.pointerType, x: p[0], y: p[1], pressure: p[2] }]);
+}
+function move(e) {
+  const s = live.get(e.pointerId);
+  if (!s) return;
+  e.preventDefault();
+  const all = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  for (const q of all.length ? all : [e]) { const p = point(q); segment(s[s.length - 1], p); s.push(p); }
+}
+function up(e) {
+  const s = live.get(e.pointerId);
+  if (!s) return;
+  live.delete(e.pointerId);
+  post([{ type: "stroke", kind: e.pointerType, ended: e.type, clear: state.clear, columns: ["x", "y", "pressure", "width_mm", "t_ms"], points: s }]);
+}
+const report = () => post([{ type: "screen", w: innerWidth, h: innerHeight, dpr: devicePixelRatio, px_per_mm: PXMM, full: !!(document.fullscreenElement || document.webkitFullscreenElement) }]);
+async function poll() {
+  try {
+    const s = await (await fetch("/state", { cache: "no-store" })).json();
+    if (JSON.stringify(s) !== JSON.stringify(state)) {
+      if (s.clear !== state.clear) { strokes = []; live.clear(); }
+      state = s; redraw(); post([{ type: "shows", ...s }]);
+    }
+  } catch {}
+  setTimeout(poll, 150);
+}
+addEventListener("pointerdown", down, { passive: false }); addEventListener("pointermove", move, { passive: false });
+addEventListener("pointerup", up); addEventListener("pointercancel", up);
+for (const t of ["touchmove", "gesturestart", "contextmenu"]) addEventListener(t, (e) => e.preventDefault(), { passive: false });
+addEventListener("resize", () => { setup(); redraw(); report(); });
+document.getElementById("go").addEventListener("click", async (e) => {
+  const el = document.documentElement;
+  try { await (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen()); } catch {}
+  try { await navigator.wakeLock.request("screen"); } catch {}
+  e.target.remove(); setup(); redraw(); report();
+});
+setup(); redraw(); report(); poll();
+if (location.hash === "#selftest") {                 // a made-up Pencil stroke and a made-up finger stroke
+  document.getElementById("go").remove();
+  const at = (x, y) => ({ clientX: innerWidth / 2 + x * PXMM, clientY: innerHeight / 2 + y * PXMM, bubbles: true });
+  const fire = (t, x, y, id, kind, pressure) => cv.dispatchEvent(new PointerEvent(t, { ...at(x, y), pointerId: id, pointerType: kind, pressure }));
+  fire("pointerdown", -40, -30, 1, "pen", 0.05);
+  for (let i = 1; i <= 40; i++) fire("pointermove", -40 + 2 * i, -30 + 10 * Math.sin(i / 8), 1, "pen", 0.5 - 0.45 * Math.cos(i / 40 * 2 * Math.PI));
+  fire("pointerup", 40, -30 + 10 * Math.sin(5), 1, "pen", 0);
+  fire("pointerdown", -30, 30, 2, "touch", 0);
+  for (let i = 1; i <= 30; i++) fire("pointermove", -30 + 2 * i, 30, 2, "touch", 0);
+  fire("pointerup", 30, 30, 2, "touch", 0);
+}
+</script></body></html>

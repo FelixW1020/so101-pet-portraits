@@ -4,6 +4,7 @@
     $PY page.py --search            # compare placements and pen angles for the pen in setup.json
     $PY page.py --search --out 6    # the same for a marker that sticks out 6 cm
     $PY page.py --search --pen 8.7 --save   # the marker as measured: use the best placement for it from now on
+    $PY page.py --ipad --pen 9 --save       # the iPad instead of paper, with a stylus that sticks out 9 cm (measured)
 
 Page coordinates are sim.py's: (x, y) from 0 to 1, x right and y down in the flattened page photo.
 The page's TOP edge is the one nearest the arm, so the drawing is the right way up for someone facing
@@ -39,6 +40,8 @@ class Setup:
     """All lengths cm, angles deg. `pen` = geom.PEN: tip past the fingertips, to the arm's left, up."""
     fwd: float = 24.0            # page centre in front of the arm's turning axis
     left: float = 0.0            # page centre to the arm's left
+    turn: float = 0.0            # deg the page is turned, seen from above, anticlockwise (paper: 0, it is laid straight; iPad: measured)
+    surface: float = 0.0         # cm the drawing surface lies above the table (paper 0, iPad 0.7)
     tilt: float = 70.0           # pen angle below level while drawing (90 = straight down)
     lean: float = 3.0            # deg the pen leans back per cm of lift above the paper: gives the wrist room
     pen: list = field(default_factory=lambda: list(geom.PEN))
@@ -61,17 +64,31 @@ class Setup:
 
     def forget_paper(self):
         """The measured paper heights hold for one pen in one grip."""
-        self.paper_z, self.paper_m, self.paper_measured, self.trim = [0.0] * 3, [0.0] * 3, "", Setup().trim
+        self.paper_z, self.paper_m, self.paper_measured, self.trim = [self.surface, 0.0, 0.0], [self.surface, 0.0, 0.0], "", Setup().trim
 
     # -- page <-> table
     def to_table(self, xy):
         """(..., 2) page fractions -> (..., 2) cm (in front of the axis, to the arm's left)."""
         xy = np.asarray(xy, float)
-        return np.stack([self.fwd + SIZE * (xy[..., 1] - 0.5), self.left + SIZE * (xy[..., 0] - 0.5)], -1)
+        c, s = np.cos(np.deg2rad(self.turn)), np.sin(np.deg2rad(self.turn))
+        a, b = xy[..., 1] - 0.5, xy[..., 0] - 0.5
+        return np.stack([self.fwd + SIZE * (c * a - s * b), self.left + SIZE * (s * a + c * b)], -1)
 
     def to_page(self, fl):
         fl = np.asarray(fl, float)
-        return np.stack([(fl[..., 1] - self.left) / SIZE + 0.5, (fl[..., 0] - self.fwd) / SIZE + 0.5], -1)
+        c, s = np.cos(np.deg2rad(self.turn)), np.sin(np.deg2rad(self.turn))
+        a, b = fl[..., 0] - self.fwd, fl[..., 1] - self.left
+        return np.stack([(c * b - s * a) / SIZE + 0.5, (c * a + s * b) / SIZE + 0.5], -1)
+
+    def found_at(self, xy, table):
+        """The page points `xy` turned out to lie at `table` (cm forward, left): move and turn the page to fit.
+        -> mm each point is still off."""
+        p, q = (np.asarray(xy, float)[:, ::-1] - 0.5) * SIZE, np.asarray(table, float)
+        u, _, vt = np.linalg.svd((p - p.mean(0)).T @ (q - q.mean(0)))
+        R = vt.T @ np.diag([1, np.sign(np.linalg.det(vt.T @ u.T))]) @ u.T
+        self.turn = round(float(np.rad2deg(np.arctan2(R[1, 0], R[0, 0]))), 3)
+        self.fwd, self.left = (round(float(v), 3) for v in q.mean(0) - R @ p.mean(0))
+        return np.linalg.norm(self.to_table(xy) - q, axis=1) * 10
 
     def plane(self, xy):
         """Goal height of the pen tip at which it first touches the paper (0 until measured)."""
@@ -145,11 +162,11 @@ def step_size(s: Setup):
 def off_by_1cm(s: Setup, hmax=1.5):
     """Worst margin if the sheet lies 1 cm off or the pen sticks out 1 cm more or less than believed."""
     p = s.pen
-    return min(check(Setup(fwd=s.fwd + a, left=s.left + b, tilt=s.tilt, lean=s.lean, pen=[p[0] + c, *p[1:]]), hmax)[0]
+    return min(check(Setup(fwd=s.fwd + a, left=s.left + b, tilt=s.tilt, lean=s.lean, pen=[p[0] + c, *p[1:]], surface=s.surface, paper_z=[s.surface, 0.0, 0.0]), hmax)[0]
                for a, b, c in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (1, 1, 1), (-1, 1, 1)))
 
 
-def search(pen, verbose=True):
+def search(pen, verbose=True, surface=0.0):
     """The steepest pen angle that keeps MIN_MARGIN over the page and 5 deg with everything 1 cm off
     (drawing) and as placed (air mode). Each angle gets the distance that is safest when 1 cm off."""
     rows = []
@@ -157,7 +174,7 @@ def search(pen, verbose=True):
         best = None
         for lean in (0.0, 3.0, 5.0):
             for fwd in np.arange(15, 31, 0.5):
-                s = Setup(fwd=float(fwd), tilt=float(tilt), lean=lean, pen=list(pen))
+                s = Setup(fwd=float(fwd), tilt=float(tilt), lean=lean, pen=list(pen), surface=surface, paper_z=[surface, 0.0, 0.0])
                 m, joint, jaws = check(s)
                 if m < -20 or jaws < MIN_JAWS or (best and m < best[4]):   # cannot beat the best: skip the slow part
                     continue
@@ -173,7 +190,8 @@ def search(pen, verbose=True):
             show = lambda v: "no reach" if v < -90 else f"{v:8.1f}"
             print(f"tilt {tilt:4.1f}  page centre {s.fwd:4.1f} cm out  lean {s.lean:.0f}/cm  margin {show(m)} ({joint:13s})  "
                   f"1 cm off {show(r)}  air mode {show(air)}  jaws {jaws:.1f} cm up")
-    good = [r for r in rows if r[1] >= MIN_MARGIN and r[2] >= 5 and r[3] >= 5]
+    off = 15 if surface else 5                  # paper is laid under the pen; the iPad may lie 1 cm off and stay there
+    good = [r for r in rows if r[1] >= MIN_MARGIN and r[2] >= off and r[3] >= 5]
     return (good or [max(rows, key=lambda r: min(r[1:]))])[0]
 
 
@@ -186,6 +204,8 @@ def main():
     ap.add_argument("--deep", type=float, help="brush: cm of press at pressure 1")
     ap.add_argument("--camera", type=float, nargs=2, metavar=("DEG", "CM"), help="how steeply the camera looks down and how far it is "
                     "(photo.py prints both): the arm's photo pose depends on it")
+    ap.add_argument("--ipad", action="store_true", help="draw on the iPad: sets --surface and the placement for it (ipad.py)")
+    ap.add_argument("--surface", type=float, help="cm the drawing surface lies above the table: 0.7 for the iPad, 0 for paper")
     ap.add_argument("--save", action="store_true")
     a = ap.parse_args()
     s = Setup.load()
@@ -195,15 +215,25 @@ def main():
     s.soft, s.deep = (s.soft if a.soft is None else a.soft), (s.deep if a.deep is None else a.deep)
     if a.camera:
         s.camera = list(a.camera)
+    if a.ipad:
+        import ipad
+        if a.search or a.soft:
+            sys.exit("--ipad has its own placement and takes no brush: leave --search and --soft away.")
+        a.surface, a.soft = ipad.SURFACE, 0.0
+        s.fwd, s.left, s.turn, s.tilt, s.lean = ipad.FWD, 0.0, 0.0, ipad.TILT, 3.0
+    new_top = a.surface is not None and a.surface != s.surface
+    if new_top:
+        s.surface, s.turn = a.surface, 0.0
     if a.search:
-        best = search(s.pen)[0]
+        best = search(s.pen, surface=s.surface)[0]
         s.fwd, s.left, s.tilt, s.lean = best.fwd, best.left, best.tilt, best.lean
     m, joint, jaws = check(s)
-    d1, d2 = s.fwd - SHEET[1] / 2, s.fwd + SHEET[1] / 2
+    deep = 15.78 if s.surface else SHEET[1]                                     # the iPad's screen, or the sheet
+    d1, d2 = s.fwd - deep / 2, s.fwd + deep / 2
     print(f"\nPen {s.pen[0]:.1f} cm out{'' if s.pen_measured else ' (NOT measured)'}: page centre {s.fwd:.1f} cm in front of the "
           f"turning axis, pen {s.tilt:.1f} deg below level, leaning back {s.lean:.0f} deg per cm of lift.")
     print(f"Worst joint margin {m:.1f} deg ({joint}) drawing, {check(s, hmax=4.5)[0]:.1f} deg in air mode; jaws at least {jaws:.1f} cm up.")
-    print(f"The sheet's near edge is {d1:.1f} cm and its far edge {d2:.1f} cm from the axis.")
+    print(f"The {'screen' if s.surface else 'sheet'}'s near edge is {d1:.1f} cm and its far edge {d2:.1f} cm from the axis.")
     print("One motor unit moves the pen by up to " + ", ".join(f"{v:.2f} mm ({j})" for j, v in zip(geom.kin.ARM, step_size(s))))
     if s.soft:
         import draw
@@ -212,7 +242,7 @@ def main():
         except draw.Refused as e:
             sys.exit(f"Not saved: {e}")
     if a.save:
-        if a.search or a.pen or a.out or new_tip:                     # a new pen or placement voids the measured heights
+        if a.search or a.pen or a.out or a.ipad or new_tip or new_top:                     # a new pen or placement voids the measured heights
             s.forget_paper()
         s.save()
         print(f"Saved {SETUP}")

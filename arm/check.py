@@ -4,6 +4,7 @@
     $PY check.py random               # 2000 of sim.random_strokes
     $PY check.py servo                # where the pen would really go, with this arm's measured lag and play
     $PY check.py rig                  # the code that drives the arm, against a pretend arm (stops included)
+    $PY check.py ipad                 # a pretend iPad, moved and turned: does the arm find it by touching it?
     $PY check.py faults               # the same when readings, the connection, the loop or the person go wrong
     $PY check.py brush                # brush strokes on paper: planned height, floor, taper, the session's 96 strokes
     $PY check.py log out/RUN          # a real run: pressure and place as the encoders saw them, against the plan
@@ -541,6 +542,76 @@ def fault_check():
     ok("a touch that is broken off voids the old heights on disk", s.paper_measured == "")
 
 
+def ipad_check():
+    import copy
+    import ipad
+    R, REAL, fresh, person = pretend()
+    ok = lambda name, good, more="": print(f"  {'pass' if good else 'FAIL'}  {name}  {more}")
+
+    class PretendScreen(ipad.Screen):
+        """A glass plate somewhere: notes where the pretend pen touches it, as ipad/template.html does."""
+        def __init__(self, r, b, really):
+            self.b, self.really, self.r, self.log, self.live, self.next, self.touches, self.size, self.n, self.dead = b, really, r, [], None, 0, [], 224, 0, False
+            tick = b.step
+
+            def step(dt):
+                tick(dt); t = b.tip(); x, y = really.to_page(t[:2])
+                if t[2] <= b.ground(t) and not self.dead:
+                    if self.live is None:
+                        self.live = []; self.log.append(dict(n=len(self.log), type="down", x=float(x), y=float(y)))
+                    self.live.append([x, y, np.nan, 1.2, r.clock.t * 1000])
+                elif self.live is not None:
+                    self.log.append(dict(n=len(self.log), type="stroke", clear=self.n, points=self.live)); self.live = None
+            r.clock.tick = step
+        def _get(self, path, body=None):
+            return dict(clear=self.n)
+        def events(self, since):
+            return self.log[since:]
+        def clear(self):
+            self.n += 1
+        def feel(self, ask=None, wait=0.35):
+            f = super().feel(ask, 0)
+            return lambda text: (self.r.clock.sleep(wait), f(text))[1]
+    strokes = np.concatenate([draw.circle(), draw.square(), draw.scribbles(8)])
+    given = next((a for a in sys.argv[2:] if a.endswith(".npy")), None)      # your own strokes: one case, and a picture
+    if given:
+        strokes = np.load(given)
+    which = [a for a in sys.argv[2:] if a[0] not in "0." and a != given] or ["small", "elbow 1"]; press = float(next((a for a in sys.argv[2:] if a[0] in "0." and a != given), ipad.PRESS))
+    for name, play in ((n, {**PLAY, **GUESSES}[n]) for n in which):
+        for df, dl, turn in ((0.8, -1.0, 3.0),) if given else ((0, 0, 0), (0.8, -1.0, 3.0), (-0.7, 0.9, -4.0)):
+            r, b = fresh(play=play, stick=1.3); s = r.s; s.surface, s.fwd, s.tilt = ipad.SURFACE, ipad.FWD, ipad.TILT; s.forget_paper()
+            really = copy.deepcopy(s); really.fwd += df; really.left += dl; really.turn += turn
+            b.paper = (0.75, 0.05, -0.1); scr = PretendScreen(r, b, really); said, asked = [], []
+            res = R.guarded(r, lambda: r.touch(scr.feel(lambda t: asked.append(1) or ""), say=said.append, where=scr.touches))
+            good = res != "stopped"; off, pieces, inked, broken, deep = [], [], [], [], b.deepest
+            if good:
+                scr.clear()
+                for c in strokes:
+                    n0 = len(scr.strokes()); r.stroke(draw.plan(c, r.s, press=press)); got = scr.strokes()[n0:]
+                    p = draw.bezier(c, 400); pieces.append(len(got))
+                    if not got:
+                        continue
+                    d = np.sqrt((((np.concatenate(got)[:, None, :2] - p[None]) * SIZE * 10) ** 2).sum(-1))
+                    off.append(np.median(d.min(1))); inked.append((d.min(0) < 6).mean())
+                    if len(got) > 1:
+                        broken.append("+".join(f"{(g[-1, 4] - g[0, 4]) / 1000:.2f}" for g in got) + " s")
+                # The likely arm must draw every stroke in one piece. A loose elbow drops at a few reversals: there only
+                # what touching must guarantee counts here (nothing deeper than the floor, hardly a stroke lost), and
+                # what is left is for the calibration on real strokes.
+                good = (pieces.count(1) == len(pieces) and min(inked) > 0.9) if name == "small" else (pieces.count(0) <= 1 and pieces.count(1) >= 13)
+            off = np.array(off or [99])
+            if given and good:
+                import cv2
+                want = ipad.ink([np.c_[draw.bezier(c, 200), np.zeros(200), np.full(200, 1.2), np.zeros(200)] for c in strokes], 600)
+                two = np.hstack([want, np.zeros((600, 20)), ipad.ink(scr.strokes(), 600)])
+                cv2.imwrite(str(HERE / f"out/ipad_sim_{name.replace(' ', '')}.png"), np.round(255 * (0.8 - 0.75 * two)).astype(np.uint8)); print(f"  {r.clock.t / 60:.1f} min of arm time")
+            ok(f"iPad {df * 10:+.0f} mm out, {dl * 10:+.0f} mm left, {turn:+.0f} deg, play {name}", good and np.median(off) < (1.5 if name == "small" else 2.5) and deep > -draw.FLOOR,
+               f"{len(strokes)} strokes: {pieces.count(1)} in one piece, {len(broken)} broken {broken[:3]}, {pieces.count(0)} never touched; line off by {np.median(off):.2f} mm (median), {off.max():.2f} worst; touched at most {-deep * 10:.1f} mm deep, {len(asked)} Enters; " + next((t for t in said if "iPad lies" in t), "")[:75])
+    r, b = fresh(); r.s.surface, r.s.fwd, r.s.tilt = ipad.SURFACE, ipad.FWD, ipad.TILT; r.s.forget_paper(); b.paper = (0.75, 0.05, -0.1); scr = PretendScreen(r, b, copy.deepcopy(r.s)); scr.dead = True; b.deepest = 9
+    res = R.guarded(r, lambda: r.touch(scr.feel(lambda t: ""), say=lambda *a: None, where=scr.touches))
+    ok("the iPad never reports a touch", res == "stopped" and b.deepest > -1.05, f"stops {-b.deepest * 10:.1f} mm past the glass")
+
+
 def brush_check(n=600):
     ok = lambda name, good, more="": print(f"  {'pass' if good else 'FAIL'}  {name}  {more}")
     s = Setup.load(); rng = np.random.default_rng(0)
@@ -680,6 +751,8 @@ if __name__ == "__main__":
         servo_check()
     elif what == "rig":
         rig_check()
+    elif what == "ipad":
+        ipad_check()
     elif what == "faults":
         fault_check()
     elif what == "brush":
@@ -689,4 +762,4 @@ if __name__ == "__main__":
     elif what == "height":
         height_check(int(sys.argv[2]) if len(sys.argv) > 2 else 2)
     else:
-        sys.exit(f"no check called {what!r}: sketch, random, servo, rig, faults, brush, log, height")
+        sys.exit(f"no check called {what!r}: sketch, random, servo, rig, ipad, faults, brush, log, height")

@@ -40,8 +40,8 @@ def tag_bits(i):
     return (cv2.aruco.generateImageMarker(DICT, i, 6, borderBits=1) < 128).astype(int)
 
 
-def tag_corners(i):
-    c, h = np.array(TAGS[i], float), TAG_MM / 2
+def tag_corners(i, tags=None, size=None):
+    c, h = np.array((tags or TAGS)[i], float), (size or TAG_MM) / 2
     return c + np.array([[-h, -h], [h, -h], [h, h], [-h, h]])
 
 
@@ -80,13 +80,13 @@ def write_pdf(path):
 
 
 # -- finding the page in a picture
-def find_tags(img):
+def find_tags(img, tags=None):
     p = cv2.aruco.DetectorParameters()
     p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
     p.cornerRefinementWinSize = 3
     p.minMarkerPerimeterRate = 0.02
     corners, ids, _ = cv2.aruco.ArucoDetector(DICT, p).detectMarkers(img)
-    return {} if ids is None else {int(i): c.reshape(4, 2) for i, c in zip(ids.ravel(), corners) if int(i) in TAGS}
+    return {} if ids is None else {int(i): c.reshape(4, 2) for i, c in zip(ids.ravel(), corners) if int(i) in (tags or TAGS)}
 
 
 def _project(par, mm, centre):
@@ -98,14 +98,14 @@ def _project(par, mm, centre):
     return centre + (u - centre) * (1 + par[8] * (d ** 2).sum(1, keepdims=True))
 
 
-def fit(img, scale=1.0, min_tags=4):
+def fit(img, scale=1.0, min_tags=4, layout=None, size=None):
     """Fit the sheet to every tag corner found. `scale` = measured length of the 100 mm bar / 100.
-    Returns (function mm -> pixels, info)."""
+    layout, size: other tags than the printed sheet's (the iPad's). Returns (function mm -> pixels, info)."""
     from scipy.optimize import least_squares
-    tags = find_tags(img)
+    tags = find_tags(img, layout)
     if len(tags) < min_tags:
-        raise RuntimeError(f"only {len(tags)} of the {len(TAGS)} tags seen (need {min_tags}): is something in front of the sheet?")
-    mm = np.concatenate([tag_corners(i) * scale for i in tags])
+        raise RuntimeError(f"only {len(tags)} of the {len(layout or TAGS)} tags seen (need {min_tags}): is something in front of the sheet?")
+    mm = np.concatenate([tag_corners(i, layout, size) * scale for i in tags])
     px = np.concatenate([tags[i] for i in tags]).astype(float)
     span = np.ptp(mm, axis=0)
     if span.min() < 100:
@@ -118,7 +118,7 @@ def fit(img, scale=1.0, min_tags=4):
     cost = lambda p: np.append((_project(p, mm, centre) - px).ravel(), p[8] / prior)
     r = least_squares(cost, np.append((H0 / H0[2, 2]).ravel()[:8], 0.0), loss="soft_l1", f_scale=0.5, x_scale="jac")
     e = np.linalg.norm(_project(r.x, mm, centre) - px, axis=1)
-    info = dict(tags=len(tags), rms_px=float(np.sqrt((e ** 2).mean())), worst_px=float(e.max()), lens=float(r.x[8]))
+    info = dict(par=r.x.tolist(), centre=centre.tolist(), tags=len(tags), rms_px=float(np.sqrt((e ** 2).mean())), worst_px=float(e.max()), lens=float(r.x[8]))
     K = np.array([[FOCAL, 0, centre[0]], [0, FOCAL, centre[1]], [0, 0, 1.0]])
     good, rv, tv = cv2.solvePnP(np.c_[mm, 0 * mm[:, 0]], px, K, None)
     if good:                                          # rough: the lens is assumed, not measured

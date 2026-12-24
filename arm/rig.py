@@ -324,11 +324,12 @@ class Rig:
         elbow = self.s.joints(xy, 0.0, trim=False)[0][0, 2] + elbow_up if brush else None
         return self.s.joints(xy, h, trim=False, elbow=elbow)
 
-    def touch(self, ask=input, points=TOUCH_AT, say=print):
+    def touch(self, ask=input, points=TOUCH_AT, say=print, where=None):
         """At each point: 3 cm above, then down STEP at a time, once per Enter, until the person says it
         touches. The floor is 10 mm under where the ruler says the paper is (counting how far the arm hangs
-        low), then 6 mm under the last touch."""
-        s, got, side, brush = self.s, [], [], self.s.soft > 0
+        low), then 6 mm under the last touch. where: the list of page points (x, y) that the iPad reports, one per
+        touch; the page's place and turn are then set from them (paper is laid under the pen by hand instead)."""
+        s, got, side, table, brush = self.s, [], [], [], self.s.soft > 0
         s.forget_paper(); s.save()
         guess = None
         for n, xy in enumerate(points, 1):
@@ -343,7 +344,7 @@ class Rig:
                 if low > 2.4 or low < -0.5:
                     raise Stop(f"the pen hangs {low:.1f} cm below its goal: expected 0 to 2.4. Check the pen length and calibration")
                 guess = low
-            below = draw.FLOOR if got else FIRST_FLOOR
+            below = draw.FLOOR if got else FIRST_FLOOR / 2 if s.surface else FIRST_FLOOR       # glass does not give
             floor = guess - below
             say(f"Point {n} of {len(points)}. The tip should touch about {(h - guess) * 10:.0f} mm lower; it will not go more than {below * 10:.0f} mm past that.")
             top, target = h, min(h, guess + (0.4 if got else 1.2))
@@ -376,15 +377,32 @@ class Rig:
             if np.abs(d[:2]).max() > HANGS:
                 raise Stop(f"the tip is {np.abs(d[:2]).max():.1f} cm beside its goal ({d[0]:+.1f} forward, {d[1]:+.1f} to the arm's left): more than this arm's sag explains. Check the pen length and that nothing pushes")
             say(f"  touch with the goal at {h * 10:+.1f} mm; the arm hangs {-d[2] * 10:.0f} mm low, {d[0] * 10:+.0f} mm forward, {d[1] * 10:+.0f} mm to its left")
+            table.append(s.to_table(xy) + d[:2])               # where the joints say the tip really was
             self.up(1.5)
             guess = h
+        if where is not None:
+            if len(where) != len(points):
+                raise Stop(f"the iPad reported {len(where)} touches for {len(points)} points: clean its screen and repeat")
+            old = np.array([s.fwd, s.left, s.turn]); points = np.array(where); left_over = s.found_at(points, table)
+            say(f"The iPad lies {abs(s.fwd - old[0]) * 10:.0f} mm {'further out' if s.fwd > old[0] else 'nearer'}, {abs(s.left - old[1]) * 10:.0f} mm more to the arm's {'left' if s.left > old[1] else 'right'} and turned {s.turn - old[2]:+.1f} deg against the setup. Its five points fit within {left_over.max():.1f} mm.")
+            if left_over.max() > 4:
+                raise Stop("the five touches do not fit a flat, still iPad: did it slide, or did something else touch it?")
         A = np.c_[np.ones(len(points)), np.array(points)]
         fit = lambda y: np.linalg.lstsq(A, np.array(y), rcond=None)[0]
+        got = np.array(got) + s.surface                       # up to here heights counted from the surface, not the table
         z, side = fit(got), np.array(side)
         off = np.abs(A @ z - got).max()
         s.paper_z = [round(float(v), 4) for v in z]
-        s.paper_m = [round(float(v), 4) for v in fit(np.array(got) - side[:, 2])]     # side is wanted minus measured
+        s.paper_m = [round(float(v), 4) for v in fit(got - side[:, 2])]     # side is wanted minus measured
         s.trim = [[round(float(v), 4) for v in fit(side[:, k])] for k in (0, 1)] + [[0.0] * 3]
+        if where is not None:                                  # can the arm draw all round the edge, with this sag?
+            s.paper_measured = "trial"
+            try:
+                for a, b in (((.04, .04), (.96, .04)), ((.96, .04), (.96, .96)), ((.96, .96), (.04, .96)), ((.04, .96), (.04, .04))):
+                    draw.plan(np.linspace(a, b, 4), s)
+            except draw.Refused as e:
+                s.forget_paper(); s.save()
+                raise Stop(f"the arm cannot draw to the page's edge there ({e}): put the middle of the iPad {old[0]:.1f} cm in front of the arm's axis (it is at {s.fwd:.1f}) and repeat")
         s.paper_measured = time.strftime("%Y-%m-%d %H:%M:%S")
         s.save()
         say(f"Saved. The five touches lie within {off * 10:.1f} mm of a flat plane." + ("  That is a lot: is the sheet flat? Repeat." if off > 0.15 else ""))
@@ -530,13 +548,16 @@ def session(rig, trajs, ctrls, metas, info, book, cam=None, ask=input, say=print
         raise Stop(f"{gap} s between strokes is too short: the longest way needs {max(tail) + max(lead) + 0.3 + SPARE:.1f} s")
     rig.goto(trajs[0].deg[0], "to the photo pose")
     sheet, page = None, None
+    screen = hasattr(cam, "clear")                       # the iPad: a clean page needs nobody
     for i, (tr, c, meta) in enumerate(zip(trajs, ctrls, metas)):
         new = meta.get("sheet", 1) != sheet
         if new:
             sheet = meta.get("sheet", 1)
             first = None
             scrap = brush and not info.get("is_priming")
-            if paper and ("sheet" in meta or brush):
+            if screen:
+                cam.clear()
+            elif paper and ("sheet" in meta or brush):
                 left = " ".join(str(v) for v in dict.fromkeys(m.get("sheet", 1) for m in metas[i:]))
                 put = "Scrap paper" if info.get("is_priming") else f"SHEET {sheet}: clean sheet against the strips, taped flat"
                 put += (", scrap paper over the drawing area (tags free)" if scrap else "") + (", brush uncapped" if brush else "")
@@ -578,7 +599,12 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
                  else "These are marker strokes, and setup.json says a brush is in the jaws (`page.py --soft 0 --save`).")
     out = Path(a.out) / time.strftime("%m%d_%H%M%S"); out.mkdir(parents=True)
     cam = None
-    if not a.no_photo:
+    if a.ipad:
+        from ipad import Screen
+        if s.soft > 0:
+            sys.exit("No ink on the iPad: setup.json says a brush is in the jaws.")
+        cam = Screen(); cam.clear()                    # before the arm wakes up: is the page there at all?
+    elif not a.no_photo:
         from photo import Camera
         cam = Camera(scale=a.bar / 100)
     _, rig = connect(s)
@@ -600,6 +626,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["handoff", "grip", "point", "touch", "photo-pose", "release", "park", "status"])
     ap.add_argument("what", nargs="?", help="for point: P1 or P2")
+    ap.add_argument("--ipad", action="store_true", help="touch: the iPad says when and where it was touched")
     ap.add_argument("--i-may-move-the-arm", action="store_true")
     a = ap.parse_args()
     if not a.i_may_move_the_arm:
@@ -607,6 +634,10 @@ def main():
     s = Setup.load()
     if a.cmd in ("point", "touch", "photo-pose") and not s.pen_measured:
         sys.exit("The marker was never measured: `page.py --pen CM --save` first.")
+    screen = None
+    if a.ipad:
+        from ipad import Screen
+        screen = Screen(); screen.clear()
     m, rig = connect(s, look_only=a.cmd == "status")
     if a.cmd == "status":
         m.describe(rig.arm); rig.arm.bus.disconnect(disable_torque=False)
@@ -629,7 +660,11 @@ def main():
         elif a.cmd == "photo-pose":
             rig.goto(draw.photo_pose(s), "to the photo pose")
         elif a.cmd == "touch":
-            rig.touch()
+            if a.ipad:
+                import ipad
+                rig.touch(screen.feel(input), where=screen.touches); print(ipad.remember(rig.s))
+            else:
+                rig.touch()
             rig.goto(draw.photo_pose(s), "to the photo pose")
         elif a.cmd == "point":
             point(rig, a.what)

@@ -1,0 +1,25 @@
+# First iPad session
+
+About 25 min. Left and right are the ARM'S. `GO` stands for `--i-may-move-the-arm`, typed only after Felix says yes to moving.
+Ctrl+C at any time: the pen lifts 2 cm and the arm holds. Last resort and the way back: see `SESSION.md`.
+
+**Before**
+- iPad flat on the table, long side across the arm's front, the edge marked with triangles nearest the arm. The middle of the screen 26.5 cm in front of the arm's turning axis. Something non-slip under it.
+- Auto-Lock off, brightness about half (a bright screen blinds the camera). Hand and sleeve off the glass while the arm draws.
+- `cd ~/so101/projects/pet_portraits/arm; source ~/so101/config.sh`
+
+| # | Command | What happens | By hand |
+|---|---|---|---|
+| 1 | `node ../ipad/server.js` in its own window | Serves the page | On the iPad open `http://<Mac's address>:8766`, tap "full screen". Measure the 100 mm bar with a ruler: if it is not 100, add `?pxmm=` (5.197 x 100 / your number) to the address |
+| 2 | `$PY ipad.py watch` | Prints strokes | Draw with a finger, then with the stylus. Does each stroke arrive in one piece? Then Ctrl+C |
+| 3 | `$PY rig.py handoff GO`, `release GO`, lay the stylus in, `grip GO` | As with the marker | Tape round jaws and stylus |
+| 4 | `$PY page.py --ipad --pen 9.0 --save` | Saves the iPad placement | Measure closed fingertips to stylus tip, type it in place of 9.0 |
+| 5 | `$PY rig.py photo-pose GO`, then `$PY ipad.py look --save --i-may-use-the-camera` | Finds the iPad by its six tags, says how to shift it | Shift it as told, repeat until "It lies well" |
+| 6 | `$PY rig.py touch --ipad GO` | Taps five points. Until the first tap it waits for Enter at each 0.5 mm; after that the iPad stops it | First point: watch from the side. Stop with `q` if the tip presses and the iPad says nothing |
+| 7 | `$PY draw.py air circle --ipad GO` | A circle 3 cm above the glass | Smooth? Nothing in the way? |
+| 8 | `$PY draw.py paper circle --ipad GO`, then `square` | 4 strokes each | Gaps at reversals = a loose joint: carry on, that is data |
+| 9 | `$PY draw.py paper ../data/ipad_dog.npy --ipad GO` | The dog, 32 strokes, about 5 min | Watch |
+| 10 | `handoff GO`, `release GO`, stylus out, `park GO` | Folds | |
+
+If the iPad gets pushed: step 5 again. After step 6 it knows the iPad's place exactly from the tags alone.
+Every run leaves the true strokes as `*.strokes.json` in its folder in `out/`, and all of them in `../runs/ipad/strokes.jsonl`.
