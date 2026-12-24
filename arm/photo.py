@@ -350,11 +350,11 @@ class Camera:
             self.cap.read()
 
     def page(self, path):
-        """Throw away what was waiting, average five frames, flatten, save the page and the raw picture."""
+        """Throw away what was waiting, average eight frames, flatten, save the page and the raw picture."""
         frames = []
-        for k in range(15):
+        for k in range(18):
             ok, f = self.cap.read()
-            if ok and k >= 5 and len(frames) < 5:
+            if ok and k >= 5 and len(frames) < 8:
                 frames.append(f.astype(np.float32))
         if not frames or frames[0].shape[:2] != (720, 1280):
             raise RuntimeError("no 1280 x 720 picture from the scene camera")

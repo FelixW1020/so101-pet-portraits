@@ -149,7 +149,7 @@ def random_strokes(n, device="cpu", gen=None):
     return c.clamp(0.02, 0.98)
 
 
-def photo(ink, gen=None):
+def photo(ink, gen=None, grain=0.015):
     """Page of ink -> what the flattened camera picture looks like (uneven light, blur, noise)."""
     B, H, W = ink.shape
     dev = ink.device
@@ -163,7 +163,7 @@ def photo(ink, gen=None):
     g = torch.linspace(-1, 1, W, device=dev)
     light = 0.9 + 0.03 * rnd(B, 1, 1) + 0.04 * rnd(B, 1, 1) * g[None, None] + 0.04 * rnd(B, 1, 1) * g[None, :, None]
     dark = 0.85 + 0.05 * rnd(B, 1, 1)
-    return (light * (1 - dark.clamp(0.6, 1) * x[:, 0]) + 0.015 * rnd(B, H, W)).clamp(0, 1)
+    return (light * (1 - dark.clamp(0.6, 1) * x[:, 0]) + grain * rnd(B, H, W)).clamp(0, 1)
 
 
 @torch.no_grad()

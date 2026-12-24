@@ -59,9 +59,11 @@ def session(gen, blocks=12):
 
 
 @torch.no_grad()
-def practice_brush(cmd, sheet, z, memory, gen, size=224, noise=1.0):
+def practice_brush(cmd, sheet, z, memory, gen, size=224, noise=1.0, strength=1.0, frames=1):
     """Photos before and after each stroke. memory=False: width and trailing follow a short formula.
-    memory=True: bristles stay bent and splayed, ink runs down, and both carry over between strokes."""
+    memory=True: bristles stay bent and splayed, ink runs down, and both carry over between strokes.
+    frames: camera pictures averaged per photo (only the grain gets less, not the light or the flattening).
+    strength: times the splay, which is a guess of mine and not measured on any brush."""
     rn = lambda *s: torch.randn(*s, generator=gen)
     pts, _ = curve(cmd)
     a = sim.unpack(z.expand(len(cmd), -1))
@@ -80,15 +82,15 @@ def practice_brush(cmd, sheet, z, memory, gen, size=224, noise=1.0):
             goal = -d * 2.0 * MM * p[j]
             if memory:
                 bend = bend + (goal - bend) * (1 - math.exp(-step / 6))          # bristles turn slowly
-                splay += (max(p[j].item() - .4, 0) * 1.6 - splay) * (1 - math.exp(-step / 25))
+                splay += (max(p[j].item() - .4, 0) * 1.6 * strength - splay) * (1 - math.exp(-step / 25))
                 wet *= math.exp(-step * (0.3 + p[j].item()) / 160)
                 w = 0.6 + 3.0 * p[j].item() ** 1.4 * (0.55 + 0.45 * wet) * (1 + 0.8 * splay)
             else:
                 bend, w = goal, 0.6 + 3.0 * p[j].item() ** 1.4
             out.append(path[i, j] + bend); wid.append(w * MM); ink.append(0.35 + 0.65 * wet if memory else 1.0)
         q = torch.stack(out) + noise * 0.15 * MM * rn(1, 2)
-        before.append(sim.photo(page, gen)[0])
+        before.append(sim.photo(page, gen, 0.015 / frames ** .5)[0])
         page = torch.maximum(page, sim.render(q[None], torch.tensor([wid]), torch.tensor([ink]), size, chunk=5))
-        after.append(sim.photo(page, gen)[0])
+        after.append(sim.photo(page, gen, 0.015 / frames ** .5)[0])
         wet, splay, bend = min(1.0, wet + .12), splay * .85, bend * .85              # rest while the photo is taken
     return torch.stack(before), torch.stack(after)

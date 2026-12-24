@@ -1,4 +1,7 @@
-"""Does the brush need a world model? The decision after the first real session, fixed before the data.
+"""NOT TO BE USED FOR THE DECISION (23 Dec). With the arm's real height errors it cannot tell a brush with memory
+from one without: 0.02-0.22 against 0.07-0.31. memory_test.py replaces it. Kept for its rivals (Formula, SmallNet).
+
+Does the brush need a world model? The decision after the first real session, fixed before the data.
 
 RULE. Every stroke is painted twice. Where the best formula misses in the same way both times, there is
 something to learn; where the misses differ, it is chance. `learnable` is the shared part of the error:

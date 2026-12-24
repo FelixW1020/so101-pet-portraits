@@ -193,7 +193,7 @@ The arm repeats itself; it does not obey. The error comes from direction and pos
 
 ## 23 Dec, late evening: faults found by the second session, and the fixes (pretend arm only)
 
-`check.py faults` holds all of them (17 cases). On the version before (69444ce) it fails.
+`check.py faults` holds all of them (20 cases). On the version before (69444ce) it fails.
 
 | Fault | Before | Now |
 |---|---|---|
@@ -210,8 +210,10 @@ The arm repeats itself; it does not obey. The error comes from direction and pos
 
 - *First try:* 8 mm in a line too. With a loose elbow it stopped 8 of 33 good strokes, so 12 mm there; then 0 of 33.
 - If the play sits in the shoulder, 12 of 33 marker strokes still stop on the load, as before. Only the arm can tell.
-- *Left as it is:* so101_core/park.py, shared by all projects, reads the start pose once before folding. A wrong
-  value there would jerk the arm. Never seen; the packets have checksums. geometry_dash/arm.py has the same pattern
-  as the first fault. Here its class is wrapped (`checked_arm`); the file itself is not changed.
+- so101_core/park.py (shared by all projects) and geometry_dash/arm.py have the pattern of the first fault. Here they
+  are wrapped (`checked_arm`), the files are not changed, so the other projects still have it. Never seen on this arm.
+- Second round of the review: a reading that stays wrong moved one joint's goal by up to 45 deg (now 15 at most); the
+  time between strokes was wrong after a pause outside the line (now taken from the clock); `touch` threw away five good
+  points when the elbow hung 5 deg (now checked at each point, limit 3 cm).
 - *One of my lock tests proved nothing* (run from the wrong folder, it failed on a missing file). Repeated: refused.
 

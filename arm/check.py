@@ -388,8 +388,8 @@ def fault_check():
                 if what == "Present_Position":
                     x[geom.kin.ARM[j]] += int(deg * geom.kin.K)
                 return x
-            x = run(r, b, draw.plan(line, r.s), always); ends.append((x[0], mm(r, b))); low = min(low, x[3])
-    ok("a position that stays wrong, 12 kinds", all(e[0] == "stopped" and e[1] > 5 for e in ends) and low >= -draw.FLOOR * 10, f"stopped; pen {min(e[1] for e in ends):.0f} to {max(e[1] for e in ends):.0f} mm up, lowest goal {low:.1f} mm")
+            x = run(r, b, draw.plan(line, r.s), always); ends.append((x[0], mm(r, b), x[2])); low = min(low, x[3])
+    ok("a position that stays wrong, 12 kinds", all(e[0] == "stopped" and e[1] > 5 and e[2] < 17 for e in ends) and low >= -draw.FLOOR * 10, f"stopped; pen {min(e[1] for e in ends):.0f} to {max(e[1] for e in ends):.0f} mm up, largest goal step {max(e[2] for e in ends):.0f} deg, lowest goal {low:.1f} mm")
     r, b = ready(1.5, play=GUESSES["elbow 1"], stick=1.3); one = draw.plan(draw.prime()[0], r.s); ref = run(r, b, one)[5]; far = 0
     tips = lambda g: geom.pen_tip(np.c_[geom.unraw(g)[:, :4], np.full(len(g), geom.ROLL)], r.s.pen)[0]
     for j in range(4):
@@ -452,6 +452,22 @@ def fault_check():
         v = [np.abs(g[k + 5] - g[k]).max() / geom.kin.K / max(t[k + 5] - t[k], 0.1) for k in range(len(g) - 5)]
         fast.append((x[0] != "stopped", max(v)))
     ok("the loop stalls 0.5 to 2 s", all(a for a, _ in fast) and max(v for _, v in fast) < draw.TRAVEL_DEG_S * 1.1, f"goes on at up to {max(v for _, v in fast):.0f} deg/s (limit {draw.TRAVEL_DEG_S:.0f})")
+    off = []
+    for ph in ("none", "in", "down", "draw", "out"):       # is the time between two strokes the real one, with a pause in the first?
+        r, b = ready(); tr = draw.plan(line, r.s); inked = []; tick = b.step
+
+        def ink(dt):
+            tick(dt); t = b.tip(); inked.append((r.clock.t, t[2] < b.ground(t)))
+        r.clock.tick = ink; done = []
+
+        def stall(what, x, t):
+            if not done:
+                done.append(1); r.clock.sleep(1.0)
+            return x
+        run(r, b, tr, stall if ph != "none" else None, 0.3, ph if ph != "none" else "draw")
+        _, since = r.stroke(tr); t = np.array(inked); on = np.where(np.diff(t[:, 1]) != 0)[0]
+        off.append(since - (t[on[2], 0] - t[on[1], 0]))
+    ok("the time since the last stroke, after a 1 s pause anywhere", max(np.abs(np.array(off) - off[0])) < 0.05, f"the same as without a pause to {max(np.abs(np.array(off) - off[0])):.2f} s ({off[0]:.2f} s more than from ink to ink: a marker touches before its line begins)")
     r, b = ready(); n0 = len(b.writes)
     try:
         r.send(r.goal5() + [600, 0, 0, 0, 0], -draw.FLOOR); far = True
@@ -500,6 +516,27 @@ def fault_check():
         b.sync_write("Goal_Position", dict(self.goal)); hits.append(len(b.writes)); os.kill(os.getpid(), signal.SIGINT)
     park = type(r.arm).park; type(r.arm).park = folding; out, w = main(r, "park", inputs=["yes"]); type(r.arm).park = park
     ok("Ctrl+C while folding: holds, sends nothing more", "STOPPED" in out and len(w) == 1 and "lifted" not in out)
+    P = sys.modules["so101_core.park"]; sleep, fold, step = P.time, P.park, []
+    try:
+        for deg in (0, 45, -45):
+            r, b = ready(); real, armed = b.sync_read, []
+
+            def once(what, *a, **k):
+                x = real(what, *a, **k)
+                if what == "Present_Position" and armed == [1]:
+                    armed.append(2); x["shoulder_lift"] += int(deg * geom.kin.K)
+                return x
+            b.enable_torque = b.disable_torque = lambda *a, **k: None; b.sync_read = once; P.time = r.clock
+            P.park = lambda *a, **k: (armed.append(1), fold(*a, **k))         # wrong exactly where the shared code reads its start
+            n0 = len(b.writes); quiet(lambda: r.arm.park()); g = np.array([[w[1][j] for j in geom.kin.ARM] for w in b.writes[n0 - 1:]])
+            step.append((np.abs(np.diff(g, axis=0)).max() / geom.kin.K, armed == [1, 2]))
+    finally:
+        P.time, P.park = sleep, fold
+    ok("one wrong position while folding", all(a for _, a in step) and max(v for v, _ in step) < step[0][0] + 0.2, f"largest goal step {max(v for v, _ in step):.1f} deg (without fault {step[0][0]:.1f})")
+    kept = []
+    for soft in (0.0, 1.5):
+        r, b = fresh(soft=soft, sag=(0.0, 1.8, 3.5, 0.0)); res, out = quiet(lambda: R.guarded(r, lambda: r.touch(person(b)))); kept.append((res != "stopped", out[-60:]))
+    ok("touch accepts an arm whose elbow hangs 3.5 deg", all(k for k, _ in kept), "" if all(k for k, _ in kept) else str(kept))
     r, b = ready(); r.s.save(); quiet(lambda: R.guarded(r, lambda: r.touch(lambda _: "q"))); s = Setup(**json.loads(page.SETUP.read_text()))
     ok("a touch that is broken off voids the old heights on disk", s.paper_measured == "")
 
@@ -532,11 +569,14 @@ def brush_check(n=600):
     import session_strokes as SS
     near = min(SS.far(c[i], c[j]) for i in range(len(c)) for j in range(i) if info[i]["sheet"] == info[j]["sheet"])
     ok("session: 96 strokes, none within 8 mm of another (middle to middle)", len(c) == 96 and near >= 8, f"nearest {near:.1f} mm")
-    by = {m["label"]: (c[i], m) for i, m in enumerate(info)}
-    same = max(np.ptp((by[l][0] - by[l[:-1] + "2"][0])[:, k]) for l in by if l.endswith(".1") for k in range(3))
-    ok("session: both copies the same shape and pressure, in the same row", same < 1e-9 and all(by[l][1]["row"] == by[l[:-1] + "2"][1]["row"] for l in by if l.endswith(".1")))
-    B = [(by[f"B{b}.1"][1]["after"], by[f"B{b}.2"][1]["after"]) for b in range(24)]
-    ok("session: both B's of a block follow the same A", all(x[0][:-2] == x[1][:-2] for x in B))
+    group = {}
+    for k, m in zip(c, info):
+        group.setdefault((m["kind"], m["shape"] if m["kind"] == "test" else 0), []).append(k - np.r_[k[0, :2], 0])
+    ok("session: every test, light and heavy stroke always has the same shape and pressure", len(group) == 4 and max(np.abs(np.array(g) - g[0]).max() for g in group.values()) < 1e-6)
+    T = [(k, m) for k, m in zip(c, info) if m["kind"] == "test"]
+    ok("session: test strokes follow the stroke in their label", all(m["after"][0] == m["label"][2] for _, m in T) and sum(m["label"][2] == "H" for _, m in T) == 24)
+    spots = lambda s, o, b: sorted(tuple(np.round(k[0, :2] * 1200)) for k, m in T if m["shape"] == s and m["label"][2] == o and m["block"] // 2 == b)
+    ok("session: in every pair of sheets the same spots after light and after heavy", all(spots(s, "L", b) == spots(s, "H", b) and len(spots(s, "L", b)) == 2 for s in (0, 1) for b in range(6)))
     for bad, text in ((np.c_[c[0][:, :2], [0, 1.2, 1, 0]], "pressure 1.2"),):
         try:
             draw.plan(bad, s); ok("refuses " + text, False)
@@ -596,9 +636,10 @@ def height_check(sheets=2):
             e = np.concatenate([a - w for a, w, _ in true]); side = np.concatenate([x[2] for x in true]); w = np.concatenate([x[1] for x in true])
             rs = lambda y: np.interp(np.linspace(0, 1, 40), np.linspace(0, 1, len(y)), y)
             lab = {str(l): rs(true[i][0]) for i, l in enumerate(z["label"])}
-            pair = [np.sqrt(np.mean((lab[l] - lab[l[:-1] + "2"]) ** 2)) for l in lab if l.endswith(".1") and l[:-1] + "2" in lab]
+            twin = [(l, l.replace("H.", "L.")) for l in lab if l[0] == "S" and "H." in l and l.replace("H.", "L.") in lab]      # the same stroke, two cells apart
+            pair = [np.sqrt(np.mean((lab[x] - lab[y]) ** 2)) for x, y in twin]
             M = np.array([[rs(true[i][0] - true[i][1]) for i, l in enumerate(z["label"]) if str(l) == n] for n in lab]); M = {n: m[0] for n, m in zip(lab, M) if len(m)}
-            both = [(M[l], M[l[:-1] + "2"]) for l in lab if l.endswith(".1") and l[:-1] + "2" in lab]
+            both = [(M[x], M[y]) for x, y in twin]
             shared = sum((x * y).mean() for x, y in both) / sum(((x ** 2 + y ** 2) / 2).mean() for x, y in both)
             slope = np.polyfit(w, w + e, 1)[0]
             g = z["gap"]; first = np.array([i["after"] == "priming" for i in info[:n]])
@@ -623,7 +664,7 @@ def log_check(run):
         print(f"{k['order']:3d} {k['label']:12s} {'' if k['seconds_since_previous'] is None else format(k['seconds_since_previous'], '.1f') + ' s'}  depth off {np.sqrt(np.nanmean(e[:, 2] ** 2)):.2f} mm rms, "
               f"{np.nanmean(e[:, 2]):+.2f} on average; place off {np.nanmedian(np.hypot(e[:, 0], e[:, 1])):.2f} mm; loop late {k['loop_late_s'] * 1000:.0f} ms")
     e = np.concatenate(err); sd = np.nanstd(e[:, 2])
-    pairs = [np.sqrt(np.nanmean((by[l] - by[l[:-1] + "2"]) ** 2)) for l in by if l.endswith(".1") and l[:-1] + "2" in by]
+    pairs = [np.sqrt(np.nanmean((by[l] - by[l.replace("H.", "L.")]) ** 2)) for l in by if l[0] == "S" and "H." in l and l.replace("H.", "L.") in by]
     print(f"All: depth off by {np.sqrt(np.nanmean(e[:, 2] ** 2)):.2f} mm rms, {np.nanmean(e[:, 2]):+.2f} on average. Steps told apart in {deep:.0f} mm: {1 + deep / (2.8 * sd):.1f}."
           + (f" Two copies of a stroke differ by {np.median(pairs):.2f} mm (worst {max(pairs):.2f})." if pairs else ""))
 

@@ -177,13 +177,22 @@ for something the brush does: a brush without memory scored 0.40 and 0.52, a wro
   scores 0.02-0.22 and the one with memory 0.07-0.31. They overlap, so no limit works. The 9 of 12 reported
   earlier was for an arm with no height errors and does not carry over. `gate.py` must not be used to decide.
 
-**Direct test of memory (`memory_test.py`), being checked.** The same stroke after a light and after a heavy one,
-twice, in opposite orders. The arm's repeatable errors cancel and no formula is needed. 20 made-up sessions per
-brush: *failed.* Says "remembers" for 0 of 20 brushes without memory (good) and 1 of 20 with it (useless). The same
-stroke painted again differs by 0.40 mm of ink width; the memory only makes 0.28 mm, where chance alone makes 0.20.
+**Direct test of memory (`memory_test.py`).** The same stroke after a light and after a heavy one; no formula needed.
+- *First version failed:* 12 different test strokes, 2 blocks each. "Remembers" for 0 of 20 brushes without memory
+  and 1 of 20 with it. Only a memory 4 times stronger than my guess showed, in 3 of 8.
+- *Why:* most of the difference between two copies came from the photo and from where on the page the arm painted,
+  not from the brush.
+- *Now:* two test strokes, 24 times each, always after the same light or heavy stroke, on the same spots in pairs of
+  sheets; 8 camera frames averaged (was 5). Seeds never used before: 0 of 20 without memory, 18 of 20 with, 11 of 12
+  with half the splay. Through the pretend arm with its height errors: 0 of 24 and 19 of 24.
+- *Half a session (48 strokes) cannot work:* with 3 pairs per stroke p cannot get below 0.06. I had hoped to halve it.
+- Rule: p < 0.05 and at least 0.15 mm of line width -> JEPA. Under 0.15 mm -> no. Else paint once more. The second
+  round (192 strokes, p < 0.025) has not been checked on made-up brushes.
+- The made-up memory is a guess. Only the real brush can tell.
 
 **Review of the arm code by the second session:** 5 faults to fix before anything moves, 6 smaller. All fixed or
 answered and in `check.py faults`; list in docs/notes_arm.md. Worst: one wrong sensor reading threw the arm.
+Second round: the five hold (60 of 60 random Ctrl+C lifted the pen). Three smaller ones found and fixed.
 
 **Checks of mine that proved nothing:** `check.py --rig` and `--brush` do not exist, and the script ignored them and
 exited with success. Unknown options now fail. The right ones: 18 of 18 and 8 of 8 pass.
