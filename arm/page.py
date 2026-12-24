@@ -1,0 +1,197 @@
+"""Where the 120 mm page lies in front of the arm, and which placement and pen angle suit the arm best.
+
+    $PY page.py                     # the placement in use, with its margins
+    $PY page.py --search            # compare placements and pen angles for the pen in setup.json
+    $PY page.py --search --out 6    # the same for a marker that sticks out 6 cm
+    $PY page.py --search --pen 8.7 --save   # the marker as measured: use the best placement for it from now on
+
+Page coordinates are sim.py's: (x, y) from 0 to 1, x right and y down in the flattened page photo.
+The page's TOP edge is the one nearest the arm, so the drawing is the right way up for someone facing
+the arm and in the scene camera's own picture. That makes page x run towards the ARM'S left (the
+camera's right) and page y run away from the arm.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import geom  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+SETUP = HERE / "setup.json"
+SIZE = 12.0            # cm, the drawing area
+SHEET = (27.94, 21.59) # cm, Letter: across the arm's front, and away from the arm
+LEAD = 0.8             # cm, how far to the page's top left of a stroke the pen starts its approach
+SAG = 2.0              # cm: the arm hangs 1-2 cm below its goal, so goals must be able to go this much higher
+MIN_MARGIN = 10.0      # deg to the nearest joint limit that the search asks for (limits are 5 deg inside the stops)
+MIN_JAWS = 2.0         # cm between the table and the wrist, jaw hinge and fingertips
+
+
+@dataclass
+class Setup:
+    """All lengths cm, angles deg. `pen` = geom.PEN: tip past the fingertips, to the arm's left, up."""
+    fwd: float = 24.0            # page centre in front of the arm's turning axis
+    left: float = 0.0            # page centre to the arm's left
+    tilt: float = 70.0           # pen angle below level while drawing (90 = straight down)
+    lean: float = 3.0            # deg the pen leans back per cm of lift above the paper: gives the wrist room
+    pen: list = field(default_factory=lambda: list(geom.PEN))
+    camera: list = field(default_factory=lambda: [38.0, 78.0])   # deg it looks down, cm from the page's middle
+    pen_measured: str = ""       # when the pen was measured ("" = never)
+    paper_z: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # goal height of the tip at first touch:
+    paper_measured: str = ""     #   z = a + b*x + c*y over the page (from rig.py touch); "" = never measured
+    trim: list = field(default_factory=lambda: [[0.0] * 3 for _ in range(3)])  # cm to add to goals (fwd, left, up),
+    #                                each a + b*x + c*y over the page: cancels the sag the encoders showed
+
+    @classmethod
+    def load(cls):
+        return cls(**json.loads(SETUP.read_text())) if SETUP.exists() else cls()
+
+    def save(self):
+        SETUP.write_text(json.dumps(asdict(self), indent=1) + "\n")
+
+    # -- page <-> table
+    def to_table(self, xy):
+        """(..., 2) page fractions -> (..., 2) cm (in front of the axis, to the arm's left)."""
+        xy = np.asarray(xy, float)
+        return np.stack([self.fwd + SIZE * (xy[..., 1] - 0.5), self.left + SIZE * (xy[..., 0] - 0.5)], -1)
+
+    def to_page(self, fl):
+        fl = np.asarray(fl, float)
+        return np.stack([(fl[..., 1] - self.left) / SIZE + 0.5, (fl[..., 0] - self.fwd) / SIZE + 0.5], -1)
+
+    def plane(self, xy):
+        """Goal height of the pen tip at which it first touches the paper (0 until measured)."""
+        a, b, c = self.paper_z
+        return a + b * np.asarray(xy)[..., 0] + c * np.asarray(xy)[..., 1]
+
+    def tilt_at(self, h):
+        """Pen angle at h cm above the paper. It keeps leaning the same way through the touch, so no joint turns
+        back at that moment (with the lean stopping at the paper, the elbow did: 1 deg, its gear play)."""
+        return self.tilt - self.lean * np.asarray(h, float)
+
+    def joints(self, xy, h, trim=True):
+        """Page points (N,2) and heights above the paper (cm; negative = pressing) -> joint degrees (N,5), margin (N,)."""
+        xy = np.atleast_2d(np.asarray(xy, float))
+        h = np.broadcast_to(np.asarray(h, float), (len(xy),))
+        p = np.concatenate([self.to_table(xy), (self.plane(xy) + h)[:, None]], 1)
+        if trim:
+            t = np.asarray(self.trim)
+            off = t[:, 0] + xy[:, :1] * t[:, 1] + xy[:, 1:] * t[:, 2]
+            if self.paper_measured:       # the touch heights were measured with the sag in them already
+                off[:, 2] = 0
+            p = p + off
+        return geom.solve(p, self.tilt_at(h), self.pen)
+
+    def pen_at(self, deg5):
+        """Joint degrees -> (page xy, height above the paper cm, tilt deg), without sag or trim."""
+        tip, tilt = geom.pen_tip(deg5, self.pen)
+        xy = self.to_page(tip[:, :2])
+        return xy, tip[:, 2] - self.plane(xy), tilt
+
+
+def volume(n=9, hmax=1.5, sag=SAG):
+    """Page points and heights that must be reachable: the page, the approach from its top left, pressing
+    3 mm into the paper, up to hmax above it, and `sag` more for goals above the wanted height."""
+    u = np.unique(np.r_[-LEAD / SIZE, np.linspace(0, 1, n)])
+    X, Y, H = np.meshgrid(u, u, np.linspace(-0.3, hmax + sag, 6), indexing="ij")
+    return np.stack([X, Y], -1).reshape(-1, 2), H.ravel()
+
+
+def check(s: Setup, hmax=1.5, sag=SAG):
+    """Worst margin (deg) over the volume and which joint sets it, and the lowest jaw or wrist height (cm)."""
+    xy, h = volume(hmax=hmax, sag=sag)
+    q, m = s.joints(xy, h, trim=False)
+    if np.isnan(m).any():
+        return -99.0, "out of reach", np.nan
+    i = int(np.argmin(m))
+    side = np.minimum(q[i, :4] - geom.LIM[:, 0], geom.LIM[:, 1] - q[i, :4])
+    return float(m[i]), geom.kin.ARM[int(np.argmin(side))], float(geom.lowest(q).min())
+
+
+def step_size(s: Setup):
+    """mm the pen moves on the paper for one motor unit (0.088 deg) of each joint, worst over the page."""
+    xy, _ = volume(5)
+    q, _ = s.joints(np.clip(xy, 0, 1), 0.0, trim=False)
+    base = geom.pen_tip(q, s.pen)[0]
+    out = []
+    for j in range(4):
+        d = q.copy(); d[:, j] += 1 / geom.kin.K
+        out.append(np.linalg.norm((geom.pen_tip(d, s.pen)[0] - base), axis=1).max() * 10)
+    return np.array(out)
+
+
+def off_by_1cm(s: Setup, hmax=1.5):
+    """Worst margin if the sheet lies 1 cm off or the pen sticks out 1 cm more or less than believed."""
+    p = s.pen
+    return min(check(Setup(fwd=s.fwd + a, left=s.left + b, tilt=s.tilt, lean=s.lean, pen=[p[0] + c, *p[1:]]), hmax)[0]
+               for a, b, c in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (1, 1, 1), (-1, 1, 1)))
+
+
+def search(pen, verbose=True):
+    """The steepest pen angle that keeps MIN_MARGIN over the page and 5 deg with everything 1 cm off
+    (drawing) and as placed (air mode). Each angle gets the distance that is safest when 1 cm off."""
+    rows = []
+    for tilt in np.arange(85, 54, -2.5):
+        best = None
+        for lean in (0.0, 3.0, 5.0):
+            for fwd in np.arange(15, 31, 0.5):
+                s = Setup(fwd=float(fwd), tilt=float(tilt), lean=lean, pen=list(pen))
+                m, joint, jaws = check(s)
+                if m < -20 or jaws < MIN_JAWS or (best and m < best[4]):   # cannot beat the best: skip the slow part
+                    continue
+                r = off_by_1cm(s)
+                if best is None or r > best[4] + 0.3:
+                    best = (s, m, joint, jaws, r)
+        if best is None:
+            continue
+        s, m, joint, jaws, r = best
+        air = check(s, hmax=4.5)[0]
+        rows.append((s, m, r, air))
+        if verbose:
+            show = lambda v: "no reach" if v < -90 else f"{v:8.1f}"
+            print(f"tilt {tilt:4.1f}  page centre {s.fwd:4.1f} cm out  lean {s.lean:.0f}/cm  margin {show(m)} ({joint:13s})  "
+                  f"1 cm off {show(r)}  air mode {show(air)}  jaws {jaws:.1f} cm up")
+    good = [r for r in rows if r[1] >= MIN_MARGIN and r[2] >= 5 and r[3] >= 5]
+    return (good or [max(rows, key=lambda r: min(r[1:]))])[0]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--search", action="store_true")
+    ap.add_argument("--out", type=float, help="cm the writing tip sticks out past the closed fingertips")
+    ap.add_argument("--pen", type=float, help="the same, MEASURED with a ruler on the marker as it sits in the jaws")
+    ap.add_argument("--camera", type=float, nargs=2, metavar=("DEG", "CM"), help="how steeply the camera looks down and how far it is "
+                    "(photo.py prints both): the arm's photo pose depends on it")
+    ap.add_argument("--save", action="store_true")
+    a = ap.parse_args()
+    s = Setup.load()
+    if a.pen or a.out:
+        s.pen, s.pen_measured = [a.pen or a.out, *s.pen[1:]], time.strftime("%Y-%m-%d %H:%M") if a.pen else ""
+    if a.camera:
+        s.camera = list(a.camera)
+    if a.search:
+        best = search(s.pen)[0]
+        s.fwd, s.left, s.tilt, s.lean = best.fwd, best.left, best.tilt, best.lean
+    m, joint, jaws = check(s)
+    d1, d2 = s.fwd - SHEET[1] / 2, s.fwd + SHEET[1] / 2
+    print(f"\nPen {s.pen[0]:.1f} cm out{'' if s.pen_measured else ' (NOT measured)'}: page centre {s.fwd:.1f} cm in front of the "
+          f"turning axis, pen {s.tilt:.1f} deg below level, leaning back {s.lean:.0f} deg per cm of lift.")
+    print(f"Worst joint margin {m:.1f} deg ({joint}) drawing, {check(s, hmax=4.5)[0]:.1f} deg in air mode; jaws at least {jaws:.1f} cm up.")
+    print(f"The sheet's near edge is {d1:.1f} cm and its far edge {d2:.1f} cm from the axis.")
+    print("One motor unit moves the pen by up to " + ", ".join(f"{v:.2f} mm ({j})" for j, v in zip(geom.kin.ARM, step_size(s))))
+    if a.save:
+        if a.search or a.pen or a.out:                     # a new pen or placement voids the measured heights
+            s.paper_z, s.paper_measured, s.trim = [0.0] * 3, "", Setup().trim
+        s.save()
+        print(f"Saved {SETUP}")
+
+
+if __name__ == "__main__":
+    main()

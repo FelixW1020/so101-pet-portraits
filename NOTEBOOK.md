@@ -4,10 +4,11 @@ Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (23 Dec 2026)
 - Simulator works (`sim.py`).
-- **JEPA not working yet:** the first real run lost to "the stroke lands exactly as commanded".
-  A new encoder is being tested (below).
+- **JEPA learning, not yet better than the baseline.** The new encoder fixed the lost position;
+  training on the Mac is now the slow part.
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real.
-- Helper agents are writing the planner with the learning test, and the arm code (dry run only).
+- Arm code written and dry-run only (`arm/`, `docs/notes_arm.md`). The arm has not moved.
+- A helper agent is writing the planner with the learning test.
 - Not started: anything on the real arm, any GPU rental, any GitHub repo. Each needs Felix's go-ahead.
 
 ## 23 Dec 2026
@@ -47,6 +48,23 @@ shared with the agents), so it was replaced by a 1,500-step run.
 dog sketches: 92% of real strokes have a control-point corner over 69 degrees (median 153), and
 `sim.random_strokes` never makes one (median 48). To do: mix real sketch strokes into training.
 Some real strokes also have control points outside the page (-0.21 to 1.28).
+
+**New encoder: works better.** Same step (1,500), arms never trained on: 2.07 mm against 5.22 mm for
+the first encoder, and the wrong arm's numbers now hurt (2.80 mm), so it uses them. Baseline 1.24 mm.
+
+**New score.** The decoder read even the true page 2.5 mm off, which hid the JEPA's quality. The
+offset score shifts the true line on a grid and asks which shift looks most like the prediction in
+embedding space. True page: about 0.1-0.5 mm. "As commanded": about 2.2-2.5 mm depending on the test
+strokes. Half the practice strokes now come from 300 real sketches; 100 are held out for testing.
+
+**Arm code, dry run (agent; I checked the lock and the sheet).** All six commands that use the arm or
+the camera refuse without their flag. My first two checks of this were worthless (missing argument,
+then zsh passing the command as one word). Findings that change the plan:
+- The pen cannot stand straight up at the page: 67 degrees with 9 cm of marker, 75 with 6 cm.
+- The scene camera at 38 degrees merges lines 1 mm apart; it must look down at 60 or steeper.
+- Gear play fitted from old recordings is larger than the simulator's 1.0 +- 0.5 mm: roughly 1-4 mm in
+  x and 1-10 mm in y. The simulator's ranges must be widened before the final training run.
+- The load stop is weak (16 mm of push in the pretend arm), so the floor on descents is the protection.
 
 ## Not yet verified
 - That the simulator's errors resemble the real arm's.
