@@ -163,7 +163,13 @@ about a real brush. Four versions:
 | 1 | 1.16 x chance | 1.18 x | camera grain on bare paper counted as ink |
 | 2 | 2.59 x | 2.14 x | chance measured on thin strokes, error on heavy ones; formula lacked a y^2 bending term; repeats lined up, predictions not |
 | 3 | 0.98, 0.88 x | 1.57, 1.52 x | tells them apart, but the line at 2 x was too strict |
-| 4 | see below | see below | line moved to 1.25 x, before any real stroke exists |
+| 4 | 4 of 4 right (0.90-1.24 x) | 2 of 4 right (1.04-1.79 x) | line at 1.25 x; new seeds overlap, two real memories missed |
+| 5 | 4 of 6 right, 2 unclear | 3 of 6 right, 2 unclear, 1 wrong | new measure, see below; 48 strokes are too few |
+
+Version 5 asks how much of the formula's error could be learned: where both copies of a stroke miss the
+formula's prediction in the same way it is systematic, where they differ it is chance. Below 17% the formula
+is enough, above 25% go on, between is unclear. Limits set on seeds 10-13 (1-16% against 27-45%), then checked
+on seeds 14-19 without changing them (the row above). Next: the same limits with 96 strokes, seeds 20-25.
 
 Version 3 draws every stroke twice in the order A B A B: both B's follow the same stroke, so they differ only
 by chance; the A's follow different strokes, so they also show memory.

@@ -1,7 +1,11 @@
 """Does the brush need a world model? The decision after the first real session, fixed before the data.
 
-RULE: go on with the JEPA only if the best formula's error on brush strokes it was not fitted to is at
-least RATIO times the difference between identical strokes. Otherwise the formula is enough.
+RULE. Every stroke is painted twice. Where the best formula misses in the same way both times, there is
+something to learn; where the misses differ, it is chance. `learnable` is the shared part of the error:
+    below NO_BELOW   the formula is enough
+    above GO_ABOVE   go on with the JEPA
+    between          unclear: paint 48 more strokes and run this again on all of them
+Both limits were set on practice brushes, seeds 10-13, before any real stroke existed.
 
 Error of a predicted stroke = area where it disagrees with the real mark / length of the stroke, in mm:
 0.3 means the mark is on average 0.3 mm too wide, too narrow or beside its place.
@@ -27,7 +31,8 @@ from renderer_model import blur, photo_to_ink
 DEV = "mps" if torch.backends.mps.is_available() else "cpu"
 WIN, SIZE = 84, 224                      # pixels of the window cut out around each stroke, and of the page
 GRAIN, REACH = 0.15, 8.0                 # ink below this is camera grain; mm around the stroke that count
-RATIO = 1.25   # set on practice brushes, seeds 0-1 (0.9-1.0 against 1.5-1.6), before any real stroke
+NO_BELOW, GO_ABOVE = 0.17, 0.25
+COPY_BLUR = 1.0                          # pixels
 PX = sim.PAGE_MM / SIZE                  # mm per pixel
 MM = sim.MM
 
@@ -149,6 +154,41 @@ def aligned(pred, real, length, reach=4):
     return e.amin(0)
 
 
+def shift_to(pred, real, reach=4):
+    """`pred` moved by the few pixels that make it fit `real` best."""
+    out = pred.clone()
+    best = torch.full((len(pred),), 1e9)
+    for dy in range(-reach, reach + 1):
+        for dx in range(-reach, reach + 1):
+            m = torch.roll(pred, (dy, dx), (1, 2))
+            e = (m - real).square().sum((1, 2))
+            k = e < best
+            out[k], best = m[k], torch.where(k, e, best)
+    return out
+
+
+def shared_error(pred, real, one, two, corner, cmd, smooth=0.0, draws=2000):
+    """How much of the formula's error could be learned? r1, r2 = what the two copies of a stroke have
+    that the prediction lacks. Chance differs between copies, a wrong formula is wrong the same way
+    twice, so <r1, r2> estimates the learnable error and |r1 - r2|^2 / 2 the chance.
+    Returns learnable / (learnable + chance), and its 5% lower bound from resampling strokes."""
+    pred, real = pred.cpu(), real.cpu()
+    r = real - shift_to(pred, real)
+    if smooth:                    # copies line up only to about a pixel; smoothing keeps that from hiding a match
+        r = blur(r, smooth)
+    # put the second copy's window on the first: same shape, another cell of the page
+    mid = lambda i: cmd[i, :, :2].mean(1) * SIZE - corner[i]
+    d = (mid(one) - mid(two)).round().long()
+    r2 = torch.stack([torch.roll(x, (int(dy), int(dx)), (0, 1)) for x, (dx, dy) in zip(r[two], d.tolist())])
+    both = (r[one] * r2).sum((1, 2))
+    total = (r[one].square() + r2.square()).sum((1, 2)) / 2
+    share = lambda i: (both[i].sum() / total[i].sum()).item()
+    n = len(one)
+    g = torch.Generator().manual_seed(0)
+    boot = np.array([share(torch.randint(n, (n,), generator=g)) for _ in range(draws)])
+    return share(torch.arange(n)), float(np.quantile(boot, .05))
+
+
 def decide(D, folds=4, steps=150, seed=0, which=("formula", "small network", "small network + memory")):
     """Each stroke was drawn twice (labels like B7.1 and B7.2). Whole strokes are held out, both copies."""
     t0 = time.time()
@@ -161,21 +201,24 @@ def decide(D, folds=4, steps=150, seed=0, which=("formula", "small network", "sm
     models = {"formula": Formula, "small network": lambda: SmallNet(False), "small network + memory": lambda: SmallNet(True)}
     out, res = {}, dict(chance_mm=pair[B].median().item(), chance_plus_memory_mm=pair[~B].median().item())
     for key in which:
-        e, raw = torch.zeros(len(name)), torch.zeros(len(name))
+        e, raw, pred_all = torch.zeros(len(name)), torch.zeros(len(name)), torch.zeros(len(name), WIN, WIN)
         for f in range(folds):
             test = np.array([i for i, n in enumerate(name) if fold[n] == f]); train = np.array([i for i, n in enumerate(name) if fold[n] != f])
             torch.manual_seed(seed)
             m = fit(models[key](), D, train, steps)
             with torch.no_grad():
                 pred = m(D.cmd[test].to(DEV), D.hist[test].to(DEV), D.corner[test].to(DEV)) * D.near[test]
+            pred_all[test] = pred.cpu()
             e[test], raw[test] = aligned(pred, D.ink[test], D.length[test]), error(pred, D.ink[test], D.length[test])
         # judged on the B strokes, the ones whose chance level is known
         k = torch.cat([one[B], two[B]])
         out[key] = e[k].median().item()
+        res[key + "_learnable"], res[key + "_learnable_low"] = shared_error(pred_all, D.ink, one, two, D.corner, D.cmd, COPY_BLUR)
         res[key + "_mm"], res[key + "_with_position_mm"] = out[key], raw.median().item()
     if "formula" in out:
         res["formula_over_chance"] = out["formula"] / res["chance_mm"]
-        res["go"] = bool(res["formula_over_chance"] >= RATIO)
+        share = res["formula_learnable"]
+        res["verdict"] = "formula is enough" if share < NO_BELOW else "go on with the JEPA" if share > GO_ABOVE else "unclear, paint more"
     res["seconds"] = round(time.time() - t0)
     return res
 
@@ -185,6 +228,7 @@ def main():
     ap.add_argument("--selftest", nargs="?", const="both", choices=["both", "formula", "memory"])
     ap.add_argument("--session")
     ap.add_argument("--seed", type=int, nargs="+", default=[0])
+    ap.add_argument("--blocks", type=int, default=12, help="practice only: 4 strokes each")
     ap.add_argument("--formula-only", action="store_true")
     a = ap.parse_args()
     which = ("formula",) if a.formula_only else ("formula", "small network", "small network + memory")
@@ -192,7 +236,7 @@ def main():
         for memory in {"both": (False, True), "formula": (False,), "memory": (True,)}[a.selftest]:
             for seed in a.seed:
                 gen = torch.Generator().manual_seed(seed)
-                cmd, label, sheet = brush.session(gen)
+                cmd, label, sheet = brush.session(gen, a.blocks)
                 b, f = brush.practice_brush(cmd, sheet, sim.sample_arms(1, gen=gen), memory, gen)
                 if seed == 0:
                     import cv2

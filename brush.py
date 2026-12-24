@@ -25,10 +25,10 @@ def curve(ctrl, n=20):
     return p, d / d.norm(dim=-1, keepdim=True).clamp_min(1e-6)
 
 
-def session(gen):
-    """48 strokes like the first real session: 12 blocks drawn in the order A B A B, so every stroke is
+def session(gen, blocks=12):
+    """4 strokes per block, 48 as standard, like the first real session: blocks drawn in the order A B A B, so every stroke is
     drawn twice. Both B's follow the same A: their difference is chance. The two A's follow different
-    strokes: anything beyond chance is memory. Four sheets of 3 blocks, one stroke per cell of a 3 x 4 grid."""
+    strokes: anything beyond chance is memory. 3 blocks to a sheet, one stroke per cell of a 3 x 4 grid."""
     r = lambda *s: torch.rand(*s, generator=gen)
 
     def stroke(kind):
@@ -40,7 +40,7 @@ def session(gen):
         return torch.cat([xy - (xy.amin(0) + xy.amax(0)) / 2, pr[:, None]], 1)
 
     cmd, label = [], []
-    for block in range(12):
+    for block in range(blocks):
         A, B = stroke(("heavy", "varied", "long")[block % 3]), stroke("varied")
         for copy in (1, 2):
             for name, c in (("A", A), ("B", B)):
@@ -49,7 +49,7 @@ def session(gen):
                 c = c.clone()
                 c[:, :2] = (c[:, :2] + cell).clamp(.03, .97)
                 cmd.append(c); label.append(f"{name}{block}.{copy}")
-    return torch.stack(cmd), label, torch.arange(4).repeat_interleave(12)
+    return torch.stack(cmd), label, torch.arange(len(cmd)) // 12
 
 
 @torch.no_grad()
