@@ -146,7 +146,7 @@ def test(ink, label, length, smooth=0.7, draws=4000, level=0.05):
     p = float(((many >= one - 1e-9).sum() + 1) / (draws + 1))
     share = one / sum(np.trace(g) * (len(g) - 1) for g in G)          # 1 = every D the same, 0 = only chance
     size, remembers = float(np.median(size)), bool(p < level and one > 0)
-    verdict = "go on with the JEPA" if remembers and size >= WORTH else "no: a brush without memory explains it" if size < WORTH else "unclear: paint the 96 strokes once more"
+    verdict = "go on with the JEPA" if remembers and size >= WORTH else ("no: it remembers, but too little to see" if remembers else "no: a brush without memory explains it") if size < WORTH else "unclear: paint the 96 strokes once more"
     if min(len(g) for g in G) < 6:
         verdict = "none yet: sheets are missing, draw those first"
     return dict(share=float(share), p=p, remembers=remembers, worth_a_world_model=bool(remembers and size >= WORTH), verdict=verdict, pairs=[len(g) for g in G], heavy_minus_light_mm=size, same_stroke_again_mm=float(np.median(chance)))
