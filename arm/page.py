@@ -51,6 +51,7 @@ class Setup:
     pen_measured: str = ""       # when the pen was measured ("" = never)
     paper_z: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # goal height of the tip at first touch:
     paper_m: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # the same plane as the encoders saw it
+    screen: list = field(default_factory=list)     # iPad: size of its page in points when it was touched. Another size = the page moved
     paper_measured: str = ""     #   z = a + b*x + c*y over the page (from rig.py touch); "" = never measured
     trim: list = field(default_factory=lambda: [[0.0] * 3 for _ in range(3)])  # cm to add to goals (fwd, left, up),
     #                                each a + b*x + c*y over the page: cancels the sag the encoders showed

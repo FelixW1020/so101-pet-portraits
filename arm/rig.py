@@ -58,7 +58,7 @@ LOAD_STROKE = 120       # the same while drawing, where the loads also follow th
 HANGS = 3.0             # cm the tip may be beside its goal at a touch. The elbow 5 deg off, seen on this arm, gives 2.3
 STEP = 0.05             # cm per Enter in `touch`
 FIRST_FLOOR = 1.0       # cm past the expected touch that the very first point may go: only a ruler says where it is
-GLASS_FLOOR = 0.3       # cm under the last tap on the iPad that the next point may go
+GLASS_FLOOR = 0.4       # cm the encoders may see the pen under the last tap on the iPad while it reports nothing
 SLID, ASTRAY = 2.0, 4.0 # mm the iPad may seem to have slid between its first and last tap; cm the first tap may lie from the pen
 HOLD = 5.0              # brush: the nudge grows by this many times the error per second
 HOLD_DEG = 3.0          # deg, the most it may move a joint's goal
@@ -136,7 +136,7 @@ class Rig:
         self.arm, self.s, self.clock, self.hook = arm, s, clock, load_stop
         self.pen = True         # is a marker in the jaws?
         self.rows = []          # one per reading: seconds, phase, planned, sent and measured joint angles, loads
-        self.hold = True        # steer brush strokes by the encoders
+        self.hold = True        # steer brush strokes, and strokes on glass, by the encoders
         self.lifted = None      # clock time at which the last stroke left the paper
         self.worst_late = 0.0   # s by which the 50-a-second loop fell behind, at worst
 
@@ -205,9 +205,9 @@ class Rig:
         self.arm.bus.sync_write("Goal_Position", goal, normalize=False, num_retry=3)
         self.arm.goal = goal
 
-    def follow(self, raw, phase, floor, watch=True, tr=None):
+    def follow(self, raw, phase, floor, watch=True, tr=None, until=None):
         """Send goals at draw.RATE. Stops with Stop. tr: the stroke these goals belong to (for the log, and to
-        steer a brush)."""
+        steer a brush). until: asked with every reading; when it says True, stay at this goal. -> number of the last goal sent"""
         t0, base, hits, low, high, last, seen = self.clock.perf_counter(), None, 0, 0, 0, None, None
         self.first = {}         # clock time at which each phase really began
         steer = tr is not None and tr.aim is not None and self.hold and bool(self.s.paper_measured)
@@ -227,7 +227,7 @@ class Rig:
             self.first.setdefault(str(phase[k]), self.clock.perf_counter())
             self.send(g, floor)
             fine = tr is not None and phase[k] not in ("in", "out")
-            if k % 2 == 0 if fine else k % 5 == 4:
+            if k % 2 == 0 if fine or until else k % 5 == 4:
                 now = self.now5()
                 if seen is not None and np.abs((now - seen[0]) - (g - seen[1]))[:4].max() > JUMP:
                     now = self.now5(suspicious=True)
@@ -246,12 +246,14 @@ class Rig:
                     h = self.seen(now)[0]
                     low = low + 1 if h < floor else 0
                     if low >= 2:
-                        raise Stop(f"the encoders see the brush {-h * 10:.1f} mm under first touch, below the floor ({-floor * 10:.1f} mm)")
+                        raise Stop(f"the encoders see the pen {-h * 10:.1f} mm under first touch, below the floor ({-floor * 10:.1f} mm)")
                 if fine and tr.mode == "paper" and self.s.paper_measured and phase[k] in ("down", "draw") and k >= TRAIL:
                     over = self.seen(now)[0] - self.height(raw[k - TRAIL])
                     high = high + 1 if over > HIGH[str(phase[k])] else 0
                     if high >= 2:
                         raise Stop(f"the tip is {over * 10:.0f} mm higher than it should be ({phase[k]}): something under it?")
+                if until and until(now):
+                    return k
                 off = now - g
                 if np.abs(off[:4]).max() > BEHIND:
                     j = int(np.abs(off[:4]).argmax())
@@ -267,6 +269,7 @@ class Rig:
                     raise Stop(why)
             pace(k)
             self.clock.sleep(max(0.0, t0 + (k + 1) / draw.RATE - self.clock.perf_counter()))
+        return len(raw) - 1
 
     def up(self, cm=2.0):
         """Straight up from the last goal that was sent. Asks for no readings, because it is used after a stop and
@@ -332,34 +335,53 @@ class Rig:
         low), then 6 mm under the last touch. screen: the iPad (ipad.Screen). It says when and where it was touched, and
         the page's place and turn are then set from that (paper is laid under the pen by hand instead). It is touched
         at the first point once more at the end: that shows whether it slid, whatever else the arm gets wrong."""
-        s, got, side, table, brush = self.s, [], [], [], self.s.soft > 0
+        s, got, met, side, table, brush = self.s, [], [], [], [], self.s.soft > 0
         s.forget_paper(); s.save()
-        guess, where, first = None, None, np.array([s.fwd, s.left, s.turn])
+        where, first, n_fit = None, np.array([s.fwd, s.left, s.turn]), len(points)
         if screen:
             ask, where, points = screen.feel(ask), screen.touches, [*points, points[0]]
             where.clear()
+
+        def lower(xy, a, b, floor, stop=None):
+            """From goal height a to b, at most 1 cm/s, or until the encoders see the pen at `stop`. -> goal height reached"""
+            u = draw.ease(max(39, int(np.ceil(1.9 * abs(a - b) / 0.02)))); hs = a + (b - a) * u
+            path = np.concatenate([self.over(xy, x, brush, draw.ELBOW_SIDE * (1 - min(1.0, 2 * v)))[0] for x, v in zip(hs, u)])
+            return hs[self.follow(geom.raw(path), ["touch"] * len(path), floor, until=None if stop is None else lambda now: self.height(now) < stop)]
         for n, xy in enumerate(points, 1):
-            xy = np.array(xy)
-            if n > len(TOUCH_AT):
-                guess = got[0]                                 # the first point again: its height is known
-            h = 3.0 if guess is None else guess + 1.0
-            q, m = self.over(xy, h, brush, draw.ELBOW_SIDE)
-            if not m[0] > draw.MARGIN:
-                raise Stop(f"touch point {n} is out of reach")
-            self.goto(q[0], f"above touch point {n}", clear=2.5 if guess is None else guess + 0.7)
-            if guess is None:
+            # How far the arm hangs below its goals changes with its reach, so each point starts from the height the
+            # encoders saw at the last touch (`met`), plus the hang they see here while the pen still hovers.
+            xy = np.array(xy); h = got[-1] + 1.5 if got else 3.0
+            for _ in range(3):
+                top = h if brush else h + 1.0                  # come from above: the gears then lean the way they will while lowering
+                q, m = self.over(xy, top, brush, draw.ELBOW_SIDE)
+                if not m[0] > draw.MARGIN:
+                    raise Stop(f"touch point {n} is out of reach")
+                if screen:
+                    screen.forget()                            # the pen is up: whatever comes from here on is this point's
+                self.goto(q[0], f"above touch point {n}", clear=h - 0.5 if got else 2.5)
+                if not brush:
+                    lower(xy, top, h, h - 0.1)
                 low = -self.sag()[2]
-                if low > 2.4 or low < -0.5:
-                    raise Stop(f"the pen hangs {low:.1f} cm below its goal: expected 0 to 2.4. Check the pen length and calibration")
-                guess = low
-            below = (GLASS_FLOOR if screen else draw.FLOOR) if got else FIRST_FLOOR / 2 if s.surface else FIRST_FLOOR       # glass does not give
-            if screen:
-                screen.forget()
+                if low > (4.5 if got else 2.4) or low < (-0.5 if brush else -1.0):       # loose gears trail above the goal on the way down
+                    raise Stop(f"the pen hangs {low:.1f} cm below its goal: expected 0 to {4.5 if got else 2.4}. Check the pen length and calibration")
+                if not (screen and screen.touched()):
+                    break
+                say("  The glass was met on the way there: once more, 1 cm higher."); self.up(1.5); h += 1.0
+            else:
+                raise Stop(f"the iPad is touched again and again on the way to point {n}: is something else touching it, or does it lie higher than thought?")
+            guess = low + (met[0] if n > n_fit else met[-1] if met else 0.0)
+            below = draw.FLOOR if got else FIRST_FLOOR / 2 if s.surface else FIRST_FLOOR       # glass does not give
             floor = guess - below
             say(f"Point {n} of {len(points)}. The tip should touch about {(h - guess) * 10:.0f} mm lower; it will not go more than {below * 10:.0f} mm past that.")
-            top, target = h, min(h, guess + (0.4 if got else 1.2))
-            path = np.concatenate([self.over(xy, top + (target - top) * u, brush, draw.ELBOW_SIDE * (1 - min(1.0, 2 * u)))[0] for u in draw.ease(39)])
-            self.follow(geom.raw(path), ["touch"] * 40, floor)
+            target = min(h, guess + (0.4 if got else 1.2))
+            target = lower(xy, h, target, floor, (met[0] if n > n_fit else met[-1]) + 0.3 if met else None)
+            for _ in range(4):
+                if not (screen and screen.touched()):
+                    break
+                target += 0.6; lower(xy, target - 0.6, target, floor); screen.forget()         # met too early to know the height
+            else:
+                if screen:
+                    raise Stop(f"the iPad reports touches at point {n} although the pen was lifted again and again")
             h, base = target, self.loads()
             while True:
                 a = ask("  Enter = 0.5 mm lower, 1 to 5 = that many mm lower, t = " + ("the tip left a dot" if brush else "it touches") + ", q = stop: ").strip().lower()
@@ -369,6 +391,10 @@ class Rig:
                     raise Stop("stopped by you")
                 if a and a not in "12345":
                     continue
+                if screen and met:
+                    under = met[0 if n > n_fit else -1] - (h + self.sag(0.0)[2])
+                    if under > GLASS_FLOOR:
+                        raise Stop(f"the encoders see the pen {under * 10:.0f} mm lower than at the last tap, and the iPad reports nothing")
                 by = int(a) / 10 if a else STEP
                 if h - by < floor:
                     if by > STEP:
@@ -383,7 +409,7 @@ class Rig:
                     raise Stop(why)
             got.append(h + (STEP / 2 if brush else 0.0))       # it touched somewhere in the last half millimetre
             d = self.sag(0.3)
-            side.append(-d)
+            side.append(-d); met.append(h + d[2])
             if np.abs(d[:2]).max() > HANGS:
                 raise Stop(f"the tip is {np.abs(d[:2]).max():.1f} cm beside its goal ({d[0]:+.1f} forward, {d[1]:+.1f} to the arm's left): more than this arm's sag explains. Check the pen length and that nothing pushes")
             say(f"  touch with the goal at {h * 10:+.1f} mm; the arm hangs {-d[2] * 10:.0f} mm low, {d[0] * 10:+.0f} mm forward, {d[1] * 10:+.0f} mm to its left")
@@ -391,14 +417,13 @@ class Rig:
             self.up(1.5)
             if screen:
                 self.believe(n, where, table, first)
-            guess = h
         if screen:
-            slid = np.linalg.norm((np.array(where[-1]) - where[0]) * SIZE * 10 - (np.array(table[-1]) - table[0])[::-1] * 10); sank = (got[-1] - got[0]) * 10
+            slid = np.linalg.norm((np.array(where[-1]) - where[0]) * SIZE * 10 - (np.array(table[-1]) - table[0])[::-1] * 10); sank = (met[-1] - met[0]) * 10       # as the encoders saw it
             say(f"Back at the first point: {slid:.1f} mm beside the first tap, {sank:+.1f} mm in height.")
             if slid > SLID:
                 raise Stop(f"the iPad slid {slid:.1f} mm between the first tap and the last, or the stylus did in the jaws: put something non-slip under it and repeat")
             if abs(sank) > SLID:
-                raise Stop(f"the first point is now met {abs(sank):.1f} mm {'higher' if sank > 0 else 'lower'}: the stylus moved in the jaws. Tape it tighter, measure it again and repeat")
+                raise Stop(f"the first point is now met {abs(sank):.1f} mm {'higher' if sank > 0 else 'lower'}: has the stylus moved in the jaws? If its mark has, tape it tighter, measure it again and repeat; if not, a joint is loose: just repeat")
             where, table, got, side, points = where[:-1], table[:-1], got[:-1], side[:-1], points[:-1]
             old = np.array([s.fwd, s.left, s.turn]); points = np.array(where); left_over = s.found_at(points, table)
             say(f"The iPad lies {abs(s.fwd - old[0]) * 10:.0f} mm {'further out' if s.fwd > old[0] else 'nearer'}, {abs(s.left - old[1]) * 10:.0f} mm more to the arm's {'left' if s.left > old[1] else 'right'} and turned {s.turn - old[2]:+.1f} deg against the setup. Its five points fit within {left_over.max():.1f} mm.")
@@ -419,7 +444,8 @@ class Rig:
                     draw.plan(np.linspace(a, b, 4), s)
             except draw.Refused as e:
                 s.forget_paper(); s.save()
-                raise Stop(f"the arm cannot draw to the page's edge there ({e}): put the middle of the iPad {old[0]:.1f} cm in front of the arm's axis (it is at {s.fwd:.1f}) and repeat")
+                raise Stop(f"the arm cannot draw to the page's edge there ({e}): " + (f"put the middle of the iPad {old[0]:.1f} cm in front of the arm's axis (it is at {s.fwd:.1f}) and repeat" if s.fwd > old[0] + 0.4 else "this arm hangs more than planned for. Stop here: another place for the iPad has to be worked out from these numbers"))
+        s.screen = list(screen.shape) if screen else []
         s.paper_measured = time.strftime("%Y-%m-%d %H:%M:%S")
         s.save()
         say(f"Saved. The five touches lie within {off * 10:.1f} mm of a flat plane." + ("  That is a lot: is the sheet flat? Repeat." if off > 0.15 else ""))
@@ -448,7 +474,7 @@ class Rig:
             self.goto(tr.deg[0], "to the photo pose")
         if tr.mode == "paper" and not (self.s.paper_measured and self.s.paper_measured[:16] >= self.s.pen_measured):
             raise Stop("the paper's height was not measured with this pen: rig.py touch")
-        if tr.mode == "paper" and (tr.aim is not None) != (self.s.soft > 0):
+        if tr.mode == "paper" and (tr.pressure is not None) != (self.s.soft > 0):
             raise Stop("a brush stroke needs a brush in the jaws, a marker stroke a marker (setup.json: soft)")
         names = list(tr.phase)
         lead = names.index("draw") / draw.RATE
@@ -570,7 +596,7 @@ class Book:
 
 def session(rig, trajs, ctrls, metas, info, book, cam=None, ask=input, say=print):
     """Draw the strokes in order, sheet by sheet, with a picture before and after each."""
-    s, brush = rig.s, trajs[0].aim is not None
+    s, brush = rig.s, trajs[0].pressure is not None
     paper = trajs[0].mode == "paper"
     lead = [list(t.phase).index("draw") / draw.RATE for t in trajs]
     tail = [(len(t.phase) - list(t.phase).index("up")) / draw.RATE for t in trajs]
@@ -625,7 +651,7 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
         sys.exit("The pen was never measured: `page.py --pen CM --save` first (cm from the closed fingertips to the writing tip).")
     if a.mode == "paper" and not (s.paper_measured and s.paper_measured[:16] >= s.pen_measured):
         sys.exit("The paper's height was not measured with this pen: `rig.py touch` first.")
-    if a.mode == "paper" and (trajs[0].aim is not None) != (s.soft > 0):
+    if a.mode == "paper" and (trajs[0].pressure is not None) != (s.soft > 0):
         sys.exit("These are brush strokes, and setup.json says a marker is in the jaws (`page.py --soft CM --save`)." if s.soft == 0
                  else "These are marker strokes, and setup.json says a brush is in the jaws (`page.py --soft 0 --save`).")
     out = Path(a.out) / time.strftime("%m%d_%H%M%S"); out.mkdir(parents=True)
@@ -635,6 +661,8 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
         if s.soft > 0:
             sys.exit("No ink on the iPad: setup.json says a brush is in the jaws.")
         cam = Screen(); cam.clear()                    # before the arm wakes up: is the page there at all?
+        if cam.shape != s.screen and a.mode == "paper":
+            sys.exit(f"The iPad's page was {s.screen} points when it was touched and is {cam.shape} now, so it lies elsewhere on the glass: full screen again, or `rig.py touch --ipad`.")
     elif not a.no_photo:
         from photo import Camera
         cam = Camera(scale=a.bar / 100)

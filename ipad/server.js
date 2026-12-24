@@ -26,7 +26,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/state") {
     if (req.method === "POST") state = { ...state, ...(await read(req)) };
     const page = url.searchParams.get("page");
-    if (page) pads.set(page, { at: Date.now(), ready: url.searchParams.get("ready") === "1", visible: url.searchParams.get("visible") === "1" });
+    if (page) pads.set(page, { at: Date.now(), ready: url.searchParams.get("ready") === "1", visible: url.searchParams.get("visible") === "1", w: Number(url.searchParams.get("w")), h: Number(url.searchParams.get("h")) });
     return send(res, state);
   }
   if (url.pathname === "/ev" && req.method === "POST") {
@@ -45,7 +45,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/pads") {
     const now = Date.now();
     for (const [k, v] of pads) if (now - v.at > 60000) pads.delete(k);
-    return send(res, [...pads].map(([page, v]) => ({ page, age_ms: now - v.at, ready: v.ready, visible: v.visible })));
+    return send(res, [...pads].map(([page, v]) => ({ page, age_ms: now - v.at, ready: v.ready, visible: v.visible, w: v.w, h: v.h })));
   }
   if (url.pathname === "/events") return send(res, { next: events.length, events: events.slice(Number(url.searchParams.get("since") || 0)) });
   res.writeHead(404); res.end();

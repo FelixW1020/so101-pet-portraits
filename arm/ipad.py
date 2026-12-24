@@ -28,7 +28,7 @@ PAGE_MM, PORT = 120.0, 8766
 FWD, TILT, SURFACE = 26.5, 60.0, 0.7   # cm to the page's middle, pen angle, glass above the table: 20 deg or more from every joint limit
 #                                 even with a loose elbow and the iPad 1 cm off (scanned 23 Dec; 28 cm and 62.5 deg ran out of reach)
 SILENT_MS = 1000                 # the page asks for news every 150 ms; quiet for longer means it is gone
-PRESS = 0.3                      # cm below first touch while drawing on the glass
+PRESS = 0.2                      # cm below first touch while drawing on the glass, held there by the encoders
 TAG_MM = 28.0
 TAGS = {0: (-87.0, -58.0), 1: (87.0, -58.0), 2: (87.0, 0.0), 3: (87.0, 58.0), 4: (-87.0, 58.0), 5: (-87.0, 0.0)}   # mm from the middle
 SCREEN_MM = (227.1, 157.8)       # 11-inch iPad, lying across the arm's front
@@ -36,7 +36,7 @@ SCREEN_MM = (227.1, 157.8)       # 11-inch iPad, lying across the arm's front
 
 class Screen:
     def __init__(self, url=f"http://127.0.0.1:{PORT}", size=224):
-        self.url, self.size, self.touches, self.pad, self.kept, self.at = url, size, [], None, [], 0
+        self.url, self.size, self.touches, self.pad, self.shape, self.kept, self.at, self.sleep = url, size, [], None, None, [], 0, time.sleep
         self.next = self._get("/events?since=1000000000")["next"]
 
     def _get(self, path, body=None):
@@ -47,10 +47,13 @@ class Screen:
     def events(self, since):
         return self._get(f"/events?since={since}")["events"]
 
-    def alive(self):
+    def alive(self, wait=5.0):
         """Raises unless exactly one page is open, in sight, past its button, and asked for news within the last second.
-        A locked iPad stops asking; without this the arm would go on pressing until the iPad reports a touch."""
-        pads = [p for p in self._get("/pads") if p["age_ms"] < SILENT_MS]
+        A locked iPad stops asking; without this the arm would go on pressing until the iPad reports a touch.
+        wait: s to give it to come back (a pause in the network). The arm stands still meanwhile."""
+        t = 0.0
+        while not (pads := [p for p in self._get("/pads") if p["age_ms"] < SILENT_MS]) and t < wait:
+            self.sleep(0.2); t += 0.2
         if not pads:
             raise RuntimeError("the iPad went silent: is its screen on (Auto-Lock off), the page open, and both on the same network?")
         if len(pads) > 1 or self.pad not in (None, pads[0]["page"]):
@@ -59,18 +62,20 @@ class Screen:
             raise RuntimeError("the page is not in front on the iPad")
         if not pads[0]["ready"]:
             raise RuntimeError("the button is still on the iPad's page: tap 'Tap for full screen' first")
-        return pads[0]["page"]
+        if self.shape not in (None, [pads[0]["w"], pads[0]["h"]]):
+            raise RuntimeError("the page changed its size on the iPad, so it no longer lies where it was touched: did it leave full screen? Tap it back to full screen, then `rig.py touch --ipad`")
+        return pads[0]
 
     def clear(self):
         """Empty page; returns once the iPad says it shows it."""
-        self.pad = None; self.pad = self.alive()
+        self.pad = self.shape = None; p = self.alive(); self.pad, self.shape = p["page"], [p["w"], p["h"]]
         n = self._get("/state")["clear"] + 1; since = self._get("/events?since=1000000000")["next"]
         self._get("/state", dict(clear=n))
         for _ in range(40):
             if any(e["type"] == "shows" and e["clear"] == n for e in self.events(since)):
                 self.kept, self.at = [], since
                 return n
-            time.sleep(0.1)
+            self.sleep(0.1)
         raise RuntimeError("the iPad does not answer: is the page open, the screen on, and both on the same network?")
 
     def news(self):
@@ -87,7 +92,7 @@ class Screen:
 
     def page(self, path=None):
         for _ in range(20):                              # every touch must have become a stroke: none lost, none unfinished
-            time.sleep(0.15); self.alive(); s = self.strokes()
+            self.sleep(0.15); self.alive(20); s = self.strokes()          # the pen is up: there is time
             if len(s) == sum(e["type"] == "down" for e in self.kept):
                 break
         else:
@@ -101,12 +106,16 @@ class Screen:
 
     def forget(self):
         """Touches up to now do not count: before each point, so a tap reported twice is not taken for the next one."""
-        self.alive(); self.next = max([self.next] + [e["n"] + 1 for e in self.events(self.next)])
+        self.touched(); self.next = max([self.next] + [e["n"] + 1 for e in self.events(self.next)])
+
+    def touched(self):
+        """Has it been touched since the last forget()?"""
+        self.alive(); return any(e["type"] == "down" for e in self.events(self.next))
 
     def feel(self, ask=None, wait=0.35):
         """For Rig.touch: answers `t` when the iPad reports a touch. `ask` is asked before every step until the first touch."""
         def answer(text):
-            time.sleep(wait); self.alive()
+            self.sleep(wait); self.alive()
             new = [e for e in self.events(self.next) if e["type"] == "down"]
             if new:
                 self.next = new[-1]["n"] + 1; self.touches.append((new[0]["x"], new[0]["y"]))

@@ -76,7 +76,7 @@ class Traj:
     floor: float         # cm above the paper that no goal may go below
     stats: dict
     pressure: np.ndarray | None = None   # brush: (N,) pressure 0-1 as really planned; nan while travelling
-    aim: np.ndarray | None = None        # brush: (N, 4) where the encoders should see the tip (Setup.aim); nan while travelling
+    aim: np.ndarray | None = None        # brush, and glass: (N, 4) where the encoders should see the tip (Setup.aim); nan while travelling
 
 
 def bezier(ctrl, n=2000):
@@ -325,16 +325,18 @@ def plan(ctrl, s: Setup | None = None, mode="paper", start=None, end=None, speed
         i = int(np.nanargmin(np.nan_to_num(m, nan=-99)))
         raise Refused(f"out of reach: {'no arm pose' if np.isnan(m[i]) else f'{m[i]:.1f} deg from a joint limit'} at page "
                       f"({want[i, 0]:.2f}, {want[i, 1]:.2f}), {want[i, 2]:.1f} cm up")
+    steer = brush or s.surface > 0 and mode == "paper"      # rig.py corrects brush strokes and strokes on glass by the encoders
     into, out = travel(start, q[0])[:-1], travel(q[-1], end)[1:]
     deg = np.concatenate([into, q, out])
     phase = np.array(["in"] * len(into) + names + ["out"] * len(out))
     want = np.concatenate([np.full((len(into), 3), np.nan), want, np.full((len(out), 3), np.nan)])
-    tr = Traj(np.arange(len(deg)) / RATE, deg, height_first(deg, s) if brush else geom.raw(deg), phase, want, mode,
+    tr = Traj(np.arange(len(deg)) / RATE, deg, height_first(deg, s) if steer else geom.raw(deg), phase, want, mode,
               AIR_FLOOR if mode == "air" else -floor, {})
     inspect(tr, s, m)
+    if steer:
+        tr.aim = s.aim(want[:, :2], want[:, 2])
     if brush:
         tr.pressure = np.clip((base - want[:, 2]) / max(deep, 1e-6), 0, None)
-        tr.aim = s.aim(want[:, :2], want[:, 2])
         d = tr.phase == "draw"
         tr.stats.update(deep_mm=deep * 10, top_pressure=float(tr.pressure[d].max()), mean_pressure=float(tr.pressure[d].mean()),
                         press_cut=cut, tilt=[float(t.min()), float(t.max())])
@@ -467,8 +469,8 @@ def main():
     ap.add_argument("--first", type=int, help="only the first N strokes")
     ap.add_argument("--speed", type=float, default=DRAW_MM_S, help="mm/s on the paper (a stroke's own speed in the .json wins)")
     ap.add_argument("--sheet", type=int, nargs="+", help="only these sheets of a session")
-    ap.add_argument("--no-hold", action="store_true", help="brush: do not correct the height from the encoders while drawing")
-    ap.add_argument("--press", type=float, help=f"cm below first touch (default {PRESS}, on the iPad 0.3)")
+    ap.add_argument("--no-hold", action="store_true", help="brush and iPad: do not correct the height from the encoders while drawing")
+    ap.add_argument("--press", type=float, help=f"cm below first touch (default {PRESS}, on the iPad 0.2)")
     ap.add_argument("--no-photo", action="store_true")
     ap.add_argument("--ipad", action="store_true", help="on the iPad: no camera, no sheets to change")
     ap.add_argument("--bar", type=float, default=100.0, help="measured length of the sheet's 100 mm bar")
