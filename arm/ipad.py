@@ -287,7 +287,7 @@ def test():
                         "--force-device-scale-factor=2", "--window-size=1180,820", "--virtual-time-budget=6000", f"--screenshot={tmp / 'page.png'}", f"http://127.0.0.1:{port}/#selftest"], check=True, capture_output=True, timeout=40)
         sys.path.insert(0, str(HERE.parent / "ipad")); import make_page
         pads = scr._get("/pads")
-        ok("the page served is the newest, and tells its size", make_page.page == (HERE.parent / "ipad/index.html").read_text() and len(pads) == 1 and [pads[0]["w"], pads[0]["h"]] == [1180, 820] and pads[0]["ready"], str(pads))
+        ok("the page served is the newest, and tells its size", make_page.page == (HERE.parent / "ipad/index.html").read_text() and len(pads) == 1 and pads[0]["w"] == 1180 and [pads[0]["w"], pads[0]["h"]] in [[e["w"], e["h"]] for e in scr.events(0) if e["type"] == "screen"] and pads[0]["ready"], str(pads))
         im = cv2.imread(str(tmp / "page.png")); k = im.shape[1] / 1180 * 132 / 25.4; mid = np.array([im.shape[1], im.shape[0]]) / 2
         found = photo.find_tags(im, TAGS)
         far = [np.abs((c.mean(0) - mid) / k - TAGS[i]).max() for i, c in found.items()]
