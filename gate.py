@@ -168,7 +168,7 @@ def shift_to(pred, real, reach=4):
     return out
 
 
-def shared_error(pred, real, one, two, corner, cmd, smooth=0.0, draws=2000):
+def shared_error(pred, real, one, two, corner, cmd, smooth=0.0, ignore=None, draws=2000):
     """How much of the formula's error could be learned? r1, r2 = what the two copies of a stroke have
     that the prediction lacks. Chance differs between copies, a wrong formula is wrong the same way
     twice, so <r1, r2> estimates the learnable error and |r1 - r2|^2 / 2 the chance.
@@ -177,6 +177,11 @@ def shared_error(pred, real, one, two, corner, cmd, smooth=0.0, draws=2000):
     r = real - shift_to(pred, real)
     if smooth:                    # copies line up only to about a pixel; smoothing keeps that from hiding a match
         r = blur(r, smooth)
+    if ignore is not None:        # drop from each copy, on its own, whatever looks like an arm error
+        g = blur(ignore, smooth) if smooth else ignore
+        q = torch.linalg.qr(g.flatten(2).transpose(1, 2).double())[0].float()              # (B, pixels, 4)
+        f = r.flatten(1)[..., None]
+        r = (f - q @ (q.transpose(1, 2) @ f)).view_as(r)
     # put the second copy's window on the first: same shape, another cell of the page
     mid = lambda i: cmd[i, :, :2].mean(1) * SIZE - corner[i]
     d = (mid(one) - mid(two)).round().long()
@@ -190,31 +195,58 @@ def shared_error(pred, real, one, two, corner, cmd, smooth=0.0, draws=2000):
     return share(torch.arange(n)), float(np.quantile(boot, .05))
 
 
+def arm_errors(m, D, idx):
+    """What small arm errors would do to each predicted mark: moved sideways or along, held deeper, or
+    held deeper at one end. The joints do not show all of these, and they are the same for both copies of
+    a stroke, so they would pass for the brush. Returns (B, 4, pixels), as changes of the picture."""
+    hist, cor, near = D.hist[idx].to(DEV), D.corner[idx].to(DEV), D.near[idx]
+    path = D.cmd[idx]
+    n = path.shape[1]
+    t = torch.linspace(-1, 1, n)
+    on = (path[..., 2] > 0.02).float()
+    out = []
+    for dx, dy, dp in ((MM / 2, 0, 0 * t), (0, MM / 2, 0 * t), (0, 0, .05 + 0 * t), (0, 0, .05 * t)):
+        both = []
+        for sign in (1, -1):
+            q = path.clone()
+            q[..., 0] += sign * dx; q[..., 1] += sign * dy
+            q[..., 2] = (q[..., 2] + sign * dp * on).clamp_min(0)
+            both.append((m(q.to(DEV), hist, cor) * near).cpu())
+        out.append(both[0] - both[1])
+    return torch.stack(out, 1)
+
+
 def decide(D, folds=4, steps=150, seed=0, which=("formula", "small network", "small network + memory")):
     """Each stroke was drawn twice (labels like B7.1 and B7.2). Whole strokes are held out, both copies."""
     t0 = time.time()
     name = [l.split(".")[0] for l in D.label]
     ids = sorted(set(name))
     one, two = (torch.tensor([D.label.index(f"{n}.{c}") for n in ids]) for c in (1, 2))
-    pair = aligned(D.ink[one], D.ink[two], D.length[one], reach=6)
+    mid = D.cmd[..., :2].mean(1) * SIZE - D.corner
+    d = (mid[one] - mid[two]).round().long().tolist()
+    second = torch.stack([torch.roll(x, (dy, dx), (0, 1)) for x, (dx, dy) in zip(D.ink[two], d)])
+    pair = aligned(D.ink[one], second, D.length[one], reach=4)
     B = torch.tensor([n[0] == "B" for n in ids])
     fold = {n: k % folds for k, n in enumerate(np.random.default_rng(seed).permutation(ids).tolist())}
     models = {"formula": Formula, "small network": lambda: SmallNet(False), "small network + memory": lambda: SmallNet(True)}
     out, res = {}, dict(chance_mm=pair[B].median().item(), chance_plus_memory_mm=pair[~B].median().item())
     for key in which:
         e, raw, pred_all = torch.zeros(len(name)), torch.zeros(len(name)), torch.zeros(len(name), WIN, WIN)
+        arm = torch.zeros(len(name), 4, WIN, WIN)
         for f in range(folds):
             test = np.array([i for i, n in enumerate(name) if fold[n] == f]); train = np.array([i for i, n in enumerate(name) if fold[n] != f])
             torch.manual_seed(seed)
             m = fit(models[key](), D, train, steps)
             with torch.no_grad():
                 pred = m(D.cmd[test].to(DEV), D.hist[test].to(DEV), D.corner[test].to(DEV)) * D.near[test]
+                arm[test] = arm_errors(m, D, test)
             pred_all[test] = pred.cpu()
             e[test], raw[test] = aligned(pred, D.ink[test], D.length[test]), error(pred, D.ink[test], D.length[test])
         # judged on the B strokes, the ones whose chance level is known
         k = torch.cat([one[B], two[B]])
         out[key] = e[k].median().item()
-        res[key + "_learnable"], res[key + "_learnable_low"] = shared_error(pred_all, D.ink, one, two, D.corner, D.cmd, COPY_BLUR)
+        res[key + "_learnable_raw"], _ = shared_error(pred_all, D.ink, one, two, D.corner, D.cmd, COPY_BLUR)
+        res[key + "_learnable"], res[key + "_learnable_low"] = shared_error(pred_all, D.ink, one, two, D.corner, D.cmd, COPY_BLUR, arm)
         res[key + "_mm"], res[key + "_with_position_mm"] = out[key], raw.median().item()
     if "formula" in out:
         res["formula_over_chance"] = out["formula"] / res["chance_mm"]
@@ -229,6 +261,7 @@ def main():
     ap.add_argument("--selftest", nargs="?", const="both", choices=["both", "formula", "memory"])
     ap.add_argument("--session")
     ap.add_argument("--seed", type=int, nargs="+", default=[0])
+    ap.add_argument("--paths", help="practice on a pretend arm's measured paths (.npz with measured, label, sheet)")
     ap.add_argument("--blocks", type=int, default=12, help="practice only: 4 strokes each")
     ap.add_argument("--formula-only", action="store_true")
     a = ap.parse_args()
@@ -238,7 +271,17 @@ def main():
             for seed in a.seed:
                 gen = torch.Generator().manual_seed(seed)
                 cmd, label, sheet = brush.session(gen, a.blocks)
-                b, f = brush.practice_brush(cmd, sheet, sim.sample_arms(1, gen=gen), memory, gen)
+                truth = cmd
+                if a.paths:            # the real session's strokes, as a pretend arm measured them
+                    z = np.load(a.paths, allow_pickle=False)
+                    cmd, label, sheet = torch.tensor(z["measured"]).float(), [str(l) for l in z["label"]], torch.tensor(z["sheet"])
+                    truth, names = cmd.clone(), sorted({l.split(".")[0] for l in label})
+                    t = torch.linspace(-1, 1, cmd.shape[1])
+                    for n in names:    # height the joints did not show: 0.2 mm and a slope, same for both copies
+                        o, sl, cu = (torch.randn(3, generator=gen) * torch.tensor([.067, .05, .03])).tolist()
+                        for i in [i for i, l in enumerate(label) if l.split(".")[0] == n]:
+                            truth[i, :, 2] = (cmd[i, :, 2] + (o + sl * t + cu * torch.cos(3.14159 * 2 * t)) * (cmd[i, :, 2] > .05)).clamp_min(0)
+                b, f = brush.practice_brush(truth, sheet, sim.sample_arms(1, gen=gen), memory, gen)
                 if seed == 0:
                     import cv2
                     cv2.imwrite(f"docs/img/03_practice_brush_{'memory' if memory else 'formula'}.png", (torch.cat(list(f[11::12]), 1).numpy() * 255).astype("uint8"))
@@ -247,7 +290,9 @@ def main():
                       {k: round(v, 3) if isinstance(v, float) else v for k, v in r.items()}, flush=True)
     else:
         z = np.load(a.session, allow_pickle=False)
-        print(json.dumps(decide(Data(*(torch.as_tensor(z[k]) for k in ("cmd", "before", "after")), z["label"], z["sheet"]), which=which), indent=1))
+        ok = ~np.isnan(z["measured"]).any((1, 2))          # `measured`: where the joints say the brush went, not the command
+        assert ok.all(), f"no joint readings for strokes {np.flatnonzero(~ok).tolist()}"
+        print(json.dumps(decide(Data(*(torch.as_tensor(z[k]) for k in ("measured", "before", "after")), [str(l) for l in z["label"]], z["sheet"]), which=which), indent=1))
 
 
 if __name__ == "__main__":

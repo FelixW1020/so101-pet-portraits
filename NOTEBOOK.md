@@ -155,44 +155,27 @@ not score them on the new split; retrain first. Found by the planner agent.
 *Corrected 23 Dec, 20:35:* these were 0.85 / 0.41 / 0.38 / 0.24. `torch.median` returns the lower of the two
 middle values when their number is even, which matters with 4 or 8 arms. The plot still shows the old values.
 
-**A trained JEPA in the same loop (`wide16`, large gear play, 0.6 mm ripple, 4 arms, 1 seed; run by the second
-session).** Portraits 6-10, true medians: JEPA 0.614 mm, plain calibration 0.603, calibration + play 0.399,
-perfect knowledge 0.301. The JEPA ties with the plain calibration and loses to two extra numbers for play. A
-second seed is running.
+**Final marker result (second session; `wide16`, large gear play, 0.6 mm ripple, 8 arms, 1 seed each).**
+Portraits 6-10, mm: open loop 1.10, JEPA 0.60, plain calibration 0.53, calibration + 2 play numbers 0.38,
+perfect knowledge 0.28. The JEPA is worse than the plain calibration on 6 of 8 arms and worse than calibration
++ play on 8 of 8. An earlier note here said they tie; that was 4 arms.
 
-![error by portrait](docs/img/02_error_by_portrait.png)
+![final marker result](docs/img/04_marker_final.png)
 
-The 0.007 mm result is partly circular: the control's play term is the simulator's own equation.
+**Brush pressure on the arm (agent, dry run; `docs/notes_arm.md`).** On a pretend arm the brush height is
+0.67-0.73 mm off, 0.41-0.60 mm when steered by the joint readings (new, never run on the real arm). That is
+3-4 pressure levels in a 3 mm press. Suggested later: 5 mm press, 12 mm or more of soft bristle.
 
-**Brush pen: the decision script comes first (`gate.py`, `brush.py`).** It fits a strong formula (arm
-calibration, gear play, width by pressure and direction, trailing, fading) to real strokes and compares its
-error on unseen strokes with pure chance. Tested on two practice brushes: one that the formula can describe
-and one with memory (bent and splayed bristles, ink running down). They test the script and say nothing
-about a real brush. Four versions:
+**Flaw in `gate.py` found by the arm agent.** Arm height errors repeat in both copies of a stroke, so they passed
+for something the brush does: a brush without memory scored 0.40 and 0.52, a wrong "go on".
+- Now it reads `measured` (where the joints say the brush went), not the command.
+- *Failed:* fitting one height offset per pair of copies. It makes the two leftovers opposites, so a brush with
+  memory scored -0.06 instead of 0.21.
+- Now: what looks like a small arm error (sideways, along, deeper, deeper at one end) is removed from each copy
+  on its own before the two are compared. Limits have to be set again on the real session's strokes.
 
-| version | formula brush, should be NO | memory brush, should be GO | what was wrong |
-|---|---|---|---|
-| 1 | 1.16 x chance | 1.18 x | camera grain on bare paper counted as ink |
-| 2 | 2.59 x | 2.14 x | chance measured on thin strokes, error on heavy ones; formula lacked a y^2 bending term; repeats lined up, predictions not |
-| 3 | 0.98, 0.88 x | 1.57, 1.52 x | tells them apart, but the line at 2 x was too strict |
-| 4 | 4 of 4 right (0.90-1.24 x) | 2 of 4 right (1.04-1.79 x) | line at 1.25 x; new seeds overlap, two real memories missed |
-| 5 | 4 of 6 right, 2 unclear | 3 of 6 right, 2 unclear, 1 wrong | new measure, see below; 48 strokes are too few |
-
-Version 5 asks how much of the formula's error could be learned: where both copies of a stroke miss the
-formula's prediction in the same way it is systematic, where they differ it is chance. Below 17% the formula
-is enough, above 25% go on, between is unclear. Limits set on seeds 10-13 (1-16% against 27-45%), then checked
-on seeds 14-19 without changing them (the row above).
-
-**96 strokes, same limits, seeds 20-25: 9 of 12 right, 2 unclear, 1 wrong.** Formula brush 5 of 6 right (1-16%,
-one at 26% called "go on"). Memory brush 4 of 6 right (34-44%), two unclear (20%, 23%), none dismissed. The first
-real brush session therefore has 96 strokes. Tuning stops here: these brushes are made up, and the real one
-will say more. The rule is not certain: expect about one wrong answer in ten and a few "paint more".
-
-Version 3 draws every stroke twice in the order A B A B: both B's follow the same stroke, so they differ only
-by chance; the A's follow different strokes, so they also show memory.
-
-Also fixed: `sim.render` crashed unless the number of points minus one was a multiple of `chunk`. Earlier runs
-used sizes that fit; output for those is identical.
+**Checks of mine that proved nothing:** `check.py --rig` and `--brush` do not exist, and the script ignored them and
+exited with success. Unknown options now fail. The right ones: 18 of 18 and 8 of 8 pass.
 
 ## Not yet verified
 - That the simulator's errors resemble the real arm's.

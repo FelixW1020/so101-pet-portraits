@@ -17,7 +17,13 @@ MM = sim.MM
 
 
 def curve(ctrl, n=20):
-    """(B, 4, D) -> (B, n, D) points, and unit direction of travel (B, n, 2)."""
+    """(B, 4, D) control points, or a path of more points (B, n, D) as the arm measured it
+    -> (B, n, D) points, and unit direction of travel (B, n, 2)."""
+    if ctrl.shape[1] > 4:
+        m = ctrl.shape[1]
+        i = torch.arange(m, device=ctrl.device)            # over 4 points: joint readings are rounded
+        d = ctrl[:, (i + 2).clamp(max=m - 1), :2] - ctrl[:, (i - 2).clamp(min=0), :2]
+        return ctrl, d / d.norm(dim=-1, keepdim=True).clamp_min(1e-6)
     t = torch.linspace(0, 1, n, device=ctrl.device)[:, None]
     b = torch.cat([(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t ** 2 * (1 - t), t ** 3], 1)
     p = torch.einsum("nk,bkd->bnd", b, ctrl)
