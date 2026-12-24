@@ -4,8 +4,9 @@ RULE. Every stroke is painted twice. Where the best formula misses in the same w
 something to learn; where the misses differ, it is chance. `learnable` is the shared part of the error:
     below NO_BELOW   the formula is enough
     above GO_ABOVE   go on with the JEPA
-    between          unclear: paint 48 more strokes and run this again on all of them
-Both limits were set on practice brushes, seeds 10-13, before any real stroke existed.
+    between          unclear: paint more strokes and run this again on all of them
+Both limits were set on practice brushes, seeds 10-13, before any real stroke existed. Checked with 96
+strokes on seeds 20-25: 9 of 12 right, 2 unclear, 1 wrong. Use 96 strokes; 48 gave 7 of 12.
 
 Error of a predicted stroke = area where it disagrees with the real mark / length of the stroke, in mm:
 0.3 means the mark is on average 0.3 mm too wide, too narrow or beside its place.

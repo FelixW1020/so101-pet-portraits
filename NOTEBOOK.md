@@ -6,8 +6,8 @@ Every approach tried, including the ones that failed, and what replaced them.
 - Simulator works (`sim.py`).
 - **Changed to a brush pen (Felix, 23 Dec).** With a marker the JEPA was not needed: a 14-number calibration
   was as good as a perfect model in simulation. Now: calibration for the arm, JEPA for the brush.
-- **Next is the real brush, before any training.** `gate.py` decides from 48 real strokes whether a formula
-  is enough. The arm agent is adding pressure control and the session (dry run only).
+- **Next is the real brush, before any training.** `gate.py` decides from real strokes whether a formula
+  is enough (96 strokes, each different one painted twice). The arm agent is adding pressure control and the session (dry run only).
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real.
 - Arm code written and dry-run only (`arm/`, `docs/notes_arm.md`). The arm has not moved.
 - Planner, controls and learning test written (`docs/notes_planner.md`).
@@ -169,7 +169,12 @@ about a real brush. Four versions:
 Version 5 asks how much of the formula's error could be learned: where both copies of a stroke miss the
 formula's prediction in the same way it is systematic, where they differ it is chance. Below 17% the formula
 is enough, above 25% go on, between is unclear. Limits set on seeds 10-13 (1-16% against 27-45%), then checked
-on seeds 14-19 without changing them (the row above). Next: the same limits with 96 strokes, seeds 20-25.
+on seeds 14-19 without changing them (the row above).
+
+**96 strokes, same limits, seeds 20-25: 9 of 12 right, 2 unclear, 1 wrong.** Formula brush 5 of 6 right (1-16%,
+one at 26% called "go on"). Memory brush 4 of 6 right (34-44%), two unclear (20%, 23%), none dismissed. The first
+real brush session therefore has 96 strokes. Tuning stops here: these brushes are made up, and the real one
+will say more. The rule is not certain: expect about one wrong answer in ten and a few "paint more".
 
 Version 3 draws every stroke twice in the order A B A B: both B's follow the same stroke, so they differ only
 by chance; the A's follow different strokes, so they also show memory.
