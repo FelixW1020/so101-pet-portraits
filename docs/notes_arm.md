@@ -193,7 +193,7 @@ The arm repeats itself; it does not obey. The error comes from direction and pos
 
 ## 23 Dec, late evening: faults found by the second session, and the fixes (pretend arm only)
 
-`check.py faults` holds all of them (20 cases). On the version before (69444ce) it fails.
+`check.py faults` holds all of them (20 cases). On the version before (f540faa) it fails.
 
 | Fault | Before | Now |
 |---|---|---|

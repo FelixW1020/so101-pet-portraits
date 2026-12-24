@@ -12,7 +12,7 @@ Every approach tried, including the ones that failed, and what replaced them.
 - **On hold: the paper session** (`arm/SESSION.md`): marker, then 96 brush strokes. `memory_test.py` decides from
   the real strokes whether the brush remembers earlier ones, which is what a JEPA would be for. `gate.py` failed: do not use.
 - Arm code (`arm/`, `docs/notes_arm.md`) is ready and dry-run only. Reviewed three times by the second session, nothing
-  open at 9aac0b1. After a stop with a bad reading it may say the pen is still on the paper when it is up: left so on purpose.
+  open at 35e685d. After a stop with a bad reading it may say the pen is still on the paper when it is up: left so on purpose.
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real. Needed whatever the brush test says.
 - Waiting for Felix: brush pen and printed sheets; yes or no to a GPU for the artist; whether `artist/pressure.py` is wanted.
 - Planner, controls and learning test written (`docs/notes_planner.md`).
