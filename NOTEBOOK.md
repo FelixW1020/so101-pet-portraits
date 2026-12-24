@@ -4,13 +4,12 @@ Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (23 Dec 2026)
 - Simulator works (`sim.py`).
-- **The JEPA beats "as commanded" clearly in simulation:** 0.78 against 2.47 mm on unseen arms with
-  realistic gear play (`runs/wide16`). It is told the arm's numbers; fitting them from photos with
-  this JEPA is the next test and is not shown yet.
-- **Open question for the whole claim:** a plain calibration may leave the JEPA little to win (below).
+- **The main claim does not hold in simulation.** The JEPA learns (0.78 mm against 2.48 mm for "as
+  commanded"), but a calibration with 14 fitted numbers does as well as a perfect model, and it is
+  done learning after one portrait. Decision needed on what the JEPA should be for (last entry).
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real.
 - Arm code written and dry-run only (`arm/`, `docs/notes_arm.md`). The arm has not moved.
-- A helper agent is writing the planner with the learning test.
+- Planner, controls and learning test written (`docs/notes_planner.md`).
 - Not started: anything on the real arm, any GPU rental, any GitHub repo. Each needs Felix's go-ahead.
 
 ## 23 Dec 2026
@@ -110,6 +109,32 @@ so this does not show the model's limit. One seed, 128 test strokes.
 calibration 0.41, stronger calibration 0.38, perfect knowledge 0.24. The JEPA has to land between
 0.38 and 0.24 to be worth anything there. Not yet run with the larger gear play, and the JEPA itself
 is not in this comparison yet.
+
+**Longer JEPA run with large gear play (`runs/wide16`, 6,000 steps, 54 min on the Mac).** Unseen arms, true
+arm numbers given, offset score, one seed, 128 strokes:
+
+| step | JEPA | wrong arm's numbers | as commanded |
+|---|---|---|---|
+| 1,500 | 1.29 | 2.73 | 2.48 |
+| 3,000 | 0.97 | 2.60 | 2.48 |
+| 4,500 | 0.79 | 2.72 | 2.48 |
+| 6,000 | 0.78 | 2.64 | 2.48 |
+
+The JEPA itself works. Not yet planned with; the planner agent's tests used the weaker `pic16`.
+
+**Why the claim fails in simulation.** Details and tables in `docs/notes_planner.md`.
+- A plain 12-number calibration plus two gear-play numbers ends 0.007 mm from the ceiling, with default
+  and with large gear play. In hindsight this had to happen: I built the simulated arm from a short
+  formula, so a short formula describes it. I should have seen that before training anything.
+- The calibration learns all it can from the first portrait. There is no ten-portrait learning curve.
+- Planning through `pic16`, told the true arm: 0.77-0.89 mm at best, from 1.03 uncorrected. A refitted
+  plain calibration reaches about 0.4 (another test setup, so only a rough comparison).
+- Only errors that no short formula describes leave room (0.18 mm for a made-up ripple of 0.6 mm).
+  Whether the real arm has such errors is unknown.
+
+A marker line is easy to describe with a formula, so a world model has little to add. A brush is not:
+the mark depends on pressure, speed, direction, how the bristles were left by the last stroke, and how
+much ink remains. Proposed to Felix: calibration for the arm, JEPA for the brush. Not decided.
 
 ## Not yet verified
 - That the simulator's errors resemble the real arm's.
