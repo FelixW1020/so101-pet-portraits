@@ -237,3 +237,17 @@ artist, which is still untrained. Its licence is not stated: do not publish it.
 What is left to learn is the arm, where the plain calibration beat the JEPA in simulation (0.53 against 0.60 mm). What it
 gives: exact real strokes by the hundred, with no paper to change, so that comparison can be run on the real arm.
 
+**Review of the iPad code by the second session: eight findings, all fixed the same night** (simulation only).
+- *The arm went on pressing when the iPad locked* after the first tap (7.2 mm past the glass before the load stop). Now the page
+  must have asked for news within the last second, or the arm stops and lifts: at most 2.5 mm deep in the new checks.
+- *Strokes over 64 KB vanished without a word* (`keepalive` has that limit). Strokes now queue and are sent again until the
+  Mac has them, once each: tested with 4,000 points and three failed posts.
+- *An iPad that slid during the taps was accepted.* A tighter limit on the fit would also punish the arm's own errors, which
+  nobody has measured on glass. Instead the arm taps the first point again at the end; over 2 mm beside it means a slide.
+- Taps reported twice are ignored, a finger on the glass stops the run at once, the button must be gone, the last touches count
+  for three hours, and `touch` refuses the wrong surface.
+- *A moved camera* bends the page by 2.4 mm when tilted 2 deg or moved back 3 cm, and is refused. Moved 4 deg round the iPad it
+  bends by only 0.2 mm: **that goes unnoticed.**
+- *Found on the way:* `ipad.ink()` drew lines 17% too wide, because OpenCV makes lines 1.4 to 2.4 px thicker than asked. Fixed.
+  `photo.draw_lines` has the same habit; it only draws test sheets, so its line widths there are about 1.2 mm, not 1.0.
+- 12 fault cases are in `check.py ipad faults`.

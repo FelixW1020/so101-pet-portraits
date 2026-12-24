@@ -5,6 +5,7 @@
     $PY check.py servo                # where the pen would really go, with this arm's measured lag and play
     $PY check.py rig                  # the code that drives the arm, against a pretend arm (stops included)
     $PY check.py ipad                 # a pretend iPad, moved and turned: does the arm find it by touching it?
+    $PY check.py ipad faults          # it locks, slides, reports twice, or a finger touches it: does the arm stop in time?
     $PY check.py faults               # the same when readings, the connection, the loop or the person go wrong
     $PY check.py brush                # brush strokes on paper: planned height, floor, taper, the session's 96 strokes
     $PY check.py log out/RUN          # a real run: pressure and place as the encoders saw them, against the plan
@@ -543,35 +544,92 @@ def fault_check():
 
 
 def ipad_check():
+    import contextlib
     import copy
+    import io
     import ipad
     R, REAL, fresh, person = pretend()
     ok = lambda name, good, more="": print(f"  {'pass' if good else 'FAIL'}  {name}  {more}")
 
     class PretendScreen(ipad.Screen):
-        """A glass plate somewhere: notes where the pretend pen touches it, as ipad/template.html does."""
-        def __init__(self, r, b, really):
-            self.b, self.really, self.r, self.log, self.live, self.next, self.touches, self.size, self.n, self.dead = b, really, r, [], None, 0, [], 224, 0, False
+        """A glass plate somewhere that notes where the pretend pen touches it, behind a pretend server.py: everything
+        above _get is the real code. gone_after: it locks at that tap, before reporting it. twice: s after which every
+        tap is reported again. slide: cm it slides away from the arm at the third tap."""
+        def __init__(self, r, b, really, gone_after=None, twice=None, slide=0.0):
+            self.r, self.log, self.live, self.n, self.gone, self.taps, self.again = r, [], None, 0, None, 0, []
             tick = b.step
 
             def step(dt):
-                tick(dt); t = b.tip(); x, y = really.to_page(t[:2])
-                if t[2] <= b.ground(t) and not self.dead:
+                tick(dt); t = b.tip(); x, y = map(float, really.to_page(t[:2])); now = r.clock.t
+                while self.again and self.again[0][0] < now:
+                    self.put(type="down", **self.again.pop(0)[1])
+                if t[2] <= b.ground(t):
                     if self.live is None:
-                        self.live = []; self.log.append(dict(n=len(self.log), type="down", x=float(x), y=float(y)))
-                    self.live.append([x, y, np.nan, 1.2, r.clock.t * 1000])
+                        self.live = []; self.taps += 1
+                        if self.taps == gone_after:
+                            self.gone = now
+                        self.put(type="down", x=x, y=y)
+                        if twice:
+                            self.again.append((now + twice, dict(x=x, y=y)))
+                        if slide and self.taps == 3:
+                            really.fwd += slide
+                    self.live.append([x, y, np.nan, 1.2, now * 1000])
                 elif self.live is not None:
-                    self.log.append(dict(n=len(self.log), type="stroke", clear=self.n, points=self.live)); self.live = None
+                    self.put(type="stroke", clear=self.n, points=self.live); self.live = None
             r.clock.tick = step
+            super().__init__()
+
+        def put(self, **e):
+            if self.gone is None:
+                self.log.append(dict(e, n=len(self.log)))
+
         def _get(self, path, body=None):
-            return dict(clear=self.n)
-        def events(self, since):
-            return self.log[since:]
-        def clear(self):
-            self.n += 1
+            if path == "/pads":
+                return [dict(page="p", age_ms=0 if self.gone is None else (self.r.clock.t - self.gone) * 1000, ready=True, visible=True)]
+            if path == "/state":
+                if body:
+                    self.n = body["clear"]; self.put(type="shows", clear=self.n)
+                return dict(clear=self.n)
+            return dict(next=len(self.log), events=self.log[int(path.split("=")[1]):])
+
         def feel(self, ask=None, wait=0.35):
             f = super().feel(ask, 0)
             return lambda text: (self.r.clock.sleep(wait), f(text))[1]
+
+    def ready(play, **kw):
+        r, b = fresh(play=play, stick=1.3); s = r.s; s.surface, s.fwd, s.tilt = ipad.SURFACE, ipad.FWD, ipad.TILT; s.forget_paper()
+        really = copy.deepcopy(s); b.paper = (0.75, 0.05, -0.1); b.deepest = 9
+        return r, b, really, kw
+    if sys.argv[2:3] == ["faults"]:
+        stopped = []
+        def case(name, play, want, limit, ask=None, **kw):
+            r, b, really, kw = ready({**PLAY, **GUESSES}[play], **kw); scr = PretendScreen(r, b, really, **kw); said = []
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                res = R.guarded(r, lambda: (scr.clear(), r.touch(ask(scr) if ask else lambda t: "", say=said.append, screen=scr)))
+            r.clock.sleep(1); why = next((l for l in out.getvalue().splitlines() if l.startswith("STOPPED")), ""); deep = -b.deepest * 10
+            up = b.tip()[2] - b.ground(b.tip()) > 0.8
+            g = np.array([(x, y) for x in (.1, .5, .9) for y in (.1, .5, .9)]); off = np.linalg.norm(r.s.to_table(g) - really.to_table(g), axis=1).max() * 10
+            good = (res == "stopped") == bool(want) and (not want or want in why) and deep < limit and up and (bool(want) or off < 1)
+            ok(f"{name} (play {play})", good, f"{scr.taps} taps, at most {deep:.1f} mm deep; " + (why[:150] if why else f"accepted, page within {off:.1f} mm; " + next((t for t in said if "Back at" in t), "")))
+        def finger(scr):
+            asked = []
+            def ask(t):
+                asked.append(1)
+                if len(asked) == 2:
+                    scr.put(type="down", x=.8, y=.3)
+                return ""
+            return ask
+        for play in ("small", "elbow 1", "elbow 2"):
+            case("undisturbed", play, "", 4.5)
+        case("goes silent at the 1st tap, a person pressing Enter", "elbow 1", "went silent", 4, gone_after=1)
+        case("goes silent at the 2nd tap", "elbow 1", "went silent", 4, gone_after=2)
+        case("goes silent at the 4th tap", "elbow 2", "went silent", 4, gone_after=4)
+        for t in (0.5, 2.0):
+            case(f"every tap reported twice, {t} s apart", "elbow 1", "", 4.5, twice=t)
+        case("a finger on the glass before the 1st tap", "elbow 1", "cm from the pen", 4.5, ask=finger)
+        for d in (0.6, 0.35, 0.25):
+            case(f"slides {d * 10:.1f} mm at the 3rd tap", "elbow 1", "sli", 4.5, slide=d)
+        return
     strokes = np.concatenate([draw.circle(), draw.square(), draw.scribbles(8)])
     given = next((a for a in sys.argv[2:] if a.endswith(".npy")), None)      # your own strokes: one case, and a picture
     if given:
@@ -582,7 +640,7 @@ def ipad_check():
             r, b = fresh(play=play, stick=1.3); s = r.s; s.surface, s.fwd, s.tilt = ipad.SURFACE, ipad.FWD, ipad.TILT; s.forget_paper()
             really = copy.deepcopy(s); really.fwd += df; really.left += dl; really.turn += turn
             b.paper = (0.75, 0.05, -0.1); scr = PretendScreen(r, b, really); said, asked = [], []
-            res = R.guarded(r, lambda: r.touch(scr.feel(lambda t: asked.append(1) or ""), say=said.append, where=scr.touches))
+            res = R.guarded(r, lambda: (scr.clear(), r.touch(lambda t: asked.append(1) or "", say=said.append, screen=scr)))
             good = res != "stopped"; off, pieces, inked, broken, deep = [], [], [], [], b.deepest
             if good:
                 scr.clear()
@@ -607,9 +665,6 @@ def ipad_check():
                 cv2.imwrite(str(HERE / f"out/ipad_sim_{name.replace(' ', '')}.png"), np.round(255 * (0.8 - 0.75 * two)).astype(np.uint8)); print(f"  {r.clock.t / 60:.1f} min of arm time")
             ok(f"iPad {df * 10:+.0f} mm out, {dl * 10:+.0f} mm left, {turn:+.0f} deg, play {name}", good and np.median(off) < (1.5 if name == "small" else 2.5) and deep > -draw.FLOOR,
                f"{len(strokes)} strokes: {pieces.count(1)} in one piece, {len(broken)} broken {broken[:3]}, {pieces.count(0)} never touched; line off by {np.median(off):.2f} mm (median), {off.max():.2f} worst; touched at most {-deep * 10:.1f} mm deep, {len(asked)} Enters; " + next((t for t in said if "iPad lies" in t), "")[:75])
-    r, b = fresh(); r.s.surface, r.s.fwd, r.s.tilt = ipad.SURFACE, ipad.FWD, ipad.TILT; r.s.forget_paper(); b.paper = (0.75, 0.05, -0.1); scr = PretendScreen(r, b, copy.deepcopy(r.s)); scr.dead = True; b.deepest = 9
-    res = R.guarded(r, lambda: r.touch(scr.feel(lambda t: ""), say=lambda *a: None, where=scr.touches))
-    ok("the iPad never reports a touch", res == "stopped" and b.deepest > -1.05, f"stops {-b.deepest * 10:.1f} mm past the glass")
 
 
 def brush_check(n=600):

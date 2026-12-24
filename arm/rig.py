@@ -49,7 +49,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import draw  # noqa: E402
 import geom  # noqa: E402
-from page import Setup  # noqa: E402
+from page import SIZE, Setup  # noqa: E402
 
 ARM = geom.kin.ARM
 BEHIND = 110            # motor units (9.7 deg). At rest the elbow alone sits up to 5 deg off its goal
@@ -58,6 +58,8 @@ LOAD_STROKE = 120       # the same while drawing, where the loads also follow th
 HANGS = 3.0             # cm the tip may be beside its goal at a touch. The elbow 5 deg off, seen on this arm, gives 2.3
 STEP = 0.05             # cm per Enter in `touch`
 FIRST_FLOOR = 1.0       # cm past the expected touch that the very first point may go: only a ruler says where it is
+GLASS_FLOOR = 0.3       # cm under the last tap on the iPad that the next point may go
+SLID, ASTRAY = 2.0, 4.0 # mm the iPad may seem to have slid between its first and last tap; cm the first tap may lie from the pen
 HOLD = 5.0              # brush: the nudge grows by this many times the error per second
 HOLD_DEG = 3.0          # deg, the most it may move a joint's goal
 HOLD_DOWN = 0.15        # cm, the most it may lower a goal: with 0.5 mm of rounding this stays above the floor
@@ -324,16 +326,22 @@ class Rig:
         elbow = self.s.joints(xy, 0.0, trim=False)[0][0, 2] + elbow_up if brush else None
         return self.s.joints(xy, h, trim=False, elbow=elbow)
 
-    def touch(self, ask=input, points=TOUCH_AT, say=print, where=None):
+    def touch(self, ask=input, points=TOUCH_AT, say=print, screen=None):
         """At each point: 3 cm above, then down STEP at a time, once per Enter, until the person says it
         touches. The floor is 10 mm under where the ruler says the paper is (counting how far the arm hangs
-        low), then 6 mm under the last touch. where: the list of page points (x, y) that the iPad reports, one per
-        touch; the page's place and turn are then set from them (paper is laid under the pen by hand instead)."""
+        low), then 6 mm under the last touch. screen: the iPad (ipad.Screen). It says when and where it was touched, and
+        the page's place and turn are then set from that (paper is laid under the pen by hand instead). It is touched
+        at the first point once more at the end: that shows whether it slid, whatever else the arm gets wrong."""
         s, got, side, table, brush = self.s, [], [], [], self.s.soft > 0
         s.forget_paper(); s.save()
-        guess = None
+        guess, where, first = None, None, np.array([s.fwd, s.left, s.turn])
+        if screen:
+            ask, where, points = screen.feel(ask), screen.touches, [*points, points[0]]
+            where.clear()
         for n, xy in enumerate(points, 1):
             xy = np.array(xy)
+            if n > len(TOUCH_AT):
+                guess = got[0]                                 # the first point again: its height is known
             h = 3.0 if guess is None else guess + 1.0
             q, m = self.over(xy, h, brush, draw.ELBOW_SIDE)
             if not m[0] > draw.MARGIN:
@@ -344,7 +352,9 @@ class Rig:
                 if low > 2.4 or low < -0.5:
                     raise Stop(f"the pen hangs {low:.1f} cm below its goal: expected 0 to 2.4. Check the pen length and calibration")
                 guess = low
-            below = draw.FLOOR if got else FIRST_FLOOR / 2 if s.surface else FIRST_FLOOR       # glass does not give
+            below = (GLASS_FLOOR if screen else draw.FLOOR) if got else FIRST_FLOOR / 2 if s.surface else FIRST_FLOOR       # glass does not give
+            if screen:
+                screen.forget()
             floor = guess - below
             say(f"Point {n} of {len(points)}. The tip should touch about {(h - guess) * 10:.0f} mm lower; it will not go more than {below * 10:.0f} mm past that.")
             top, target = h, min(h, guess + (0.4 if got else 1.2))
@@ -379,10 +389,17 @@ class Rig:
             say(f"  touch with the goal at {h * 10:+.1f} mm; the arm hangs {-d[2] * 10:.0f} mm low, {d[0] * 10:+.0f} mm forward, {d[1] * 10:+.0f} mm to its left")
             table.append(s.to_table(xy) + d[:2])               # where the joints say the tip really was
             self.up(1.5)
+            if screen:
+                self.believe(n, where, table, first)
             guess = h
-        if where is not None:
-            if len(where) != len(points):
-                raise Stop(f"the iPad reported {len(where)} touches for {len(points)} points: clean its screen and repeat")
+        if screen:
+            slid = np.linalg.norm((np.array(where[-1]) - where[0]) * SIZE * 10 - (np.array(table[-1]) - table[0])[::-1] * 10); sank = (got[-1] - got[0]) * 10
+            say(f"Back at the first point: {slid:.1f} mm beside the first tap, {sank:+.1f} mm in height.")
+            if slid > SLID:
+                raise Stop(f"the iPad slid {slid:.1f} mm between the first tap and the last, or the stylus did in the jaws: put something non-slip under it and repeat")
+            if abs(sank) > SLID:
+                raise Stop(f"the first point is now met {abs(sank):.1f} mm {'higher' if sank > 0 else 'lower'}: the stylus moved in the jaws. Tape it tighter, measure it again and repeat")
+            where, table, got, side, points = where[:-1], table[:-1], got[:-1], side[:-1], points[:-1]
             old = np.array([s.fwd, s.left, s.turn]); points = np.array(where); left_over = s.found_at(points, table)
             say(f"The iPad lies {abs(s.fwd - old[0]) * 10:.0f} mm {'further out' if s.fwd > old[0] else 'nearer'}, {abs(s.left - old[1]) * 10:.0f} mm more to the arm's {'left' if s.left > old[1] else 'right'} and turned {s.turn - old[2]:+.1f} deg against the setup. Its five points fit within {left_over.max():.1f} mm.")
             if left_over.max() > 4:
@@ -395,7 +412,7 @@ class Rig:
         s.paper_z = [round(float(v), 4) for v in z]
         s.paper_m = [round(float(v), 4) for v in fit(got - side[:, 2])]     # side is wanted minus measured
         s.trim = [[round(float(v), 4) for v in fit(side[:, k])] for k in (0, 1)] + [[0.0] * 3]
-        if where is not None:                                  # can the arm draw all round the edge, with this sag?
+        if screen:                                             # can the arm draw all round the edge, with this sag?
             s.paper_measured = "trial"
             try:
                 for a, b in (((.04, .04), (.96, .04)), ((.96, .04), (.96, .96)), ((.96, .96), (.04, .96)), ((.04, .96), (.04, .04))):
@@ -407,6 +424,20 @@ class Rig:
         s.save()
         say(f"Saved. The five touches lie within {off * 10:.1f} mm of a flat plane." + ("  That is a lot: is the sheet flat? Repeat." if off > 0.15 else ""))
         return off
+
+    def believe(self, n, where, table, first):
+        """After the iPad's n-th tap: is it a tap of the pen, or of a finger somewhere else?"""
+        if len(where) != n:
+            raise Stop(f"the iPad reported {len(where)} touches for {n} points: clean its screen and repeat")
+        s = Setup(fwd=first[0], left=first[1], turn=first[2])
+        if n == 1:
+            off = np.linalg.norm(s.to_table(where[0]) - table[0])
+            if off > ASTRAY:
+                raise Stop(f"the iPad was touched {off:.0f} cm from the pen: a finger on the glass? Or the iPad lies that far off: `ipad.py look` says")
+        elif n <= len(TOUCH_AT):
+            off = s.found_at(where, table).max()
+            if off > 4 or abs(s.turn - first[2]) > 10:
+                raise Stop(f"tap {n} does not fit the ones before ({off:.0f} mm off, turned {s.turn - first[2]:+.0f} deg): did the iPad slide, or did something else touch it?")
 
     # -- strokes
     def stroke(self, tr, shot=None, gap=None):
@@ -634,6 +665,8 @@ def main():
     s = Setup.load()
     if a.cmd in ("point", "touch", "photo-pose") and not s.pen_measured:
         sys.exit("The marker was never measured: `page.py --pen CM --save` first.")
+    if a.cmd in ("point", "touch") and a.ipad != (s.surface > 0):
+        sys.exit("setup.json says the page lies " + ("on the iPad: " + ("add --ipad." if a.cmd == "touch" else "`ipad.py look` places that, not `point`.") if s.surface else "on the table: `page.py --ipad --pen CM --save` for the iPad."))
     screen = None
     if a.ipad:
         from ipad import Screen
@@ -662,7 +695,7 @@ def main():
         elif a.cmd == "touch":
             if a.ipad:
                 import ipad
-                rig.touch(screen.feel(input), where=screen.touches); print(ipad.remember(rig.s))
+                rig.touch(screen=screen); print(ipad.remember(rig.s))
             else:
                 rig.touch()
             rig.goto(draw.photo_pose(s), "to the photo pose")

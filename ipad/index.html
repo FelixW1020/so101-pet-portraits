@@ -17,7 +17,24 @@ const TAGS = [{"id":0,"x":-87.0,"y":-58.0,"bits":[1,1,1,1,1,1,1,0,1,0,0,1,1,1,0,
 const cv = document.getElementById("ink"), g = cv.getContext("2d");
 let state = { clear: 0, width: 1.2, paper: "#c8c8c8" }, strokes = [];
 const live = new Map();
-const post = (events) => fetch("/ev", { method: "POST", body: JSON.stringify({ events }), keepalive: true }).catch(() => {});
+// Everything goes out in order, and again until the Mac has it. (No `keepalive`: it silently drops posts over 64 KB,
+// about 6 s of a Pencil.) The server counts a repeated post once.
+const PAGE_ID = Math.random().toString(36).slice(2), outbox = [];
+let seq = 0, sending = false;
+const post = (events) => { for (const e of events) outbox.push({ seq: seq++, ...e }); flush(); };
+async function flush() {
+  if (sending) return;
+  sending = true;
+  while (outbox.length) {
+    const events = outbox.slice(0, 20);
+    try {
+      const r = await fetch("/ev", { method: "POST", body: JSON.stringify({ page: PAGE_ID, events }) });
+      if (!r.ok) throw new Error(r.status);
+      outbox.splice(0, events.length);
+    } catch { await new Promise((r) => setTimeout(r, 250)); }
+  }
+  sending = false;
+}
 
 function setup() {
   const d = devicePixelRatio || 1;
@@ -72,7 +89,7 @@ function up(e) {
 const report = () => post([{ type: "screen", w: innerWidth, h: innerHeight, dpr: devicePixelRatio, px_per_mm: PXMM, full: !!(document.fullscreenElement || document.webkitFullscreenElement) }]);
 async function poll() {
   try {
-    const s = await (await fetch("/state", { cache: "no-store" })).json();
+    const s = await (await fetch(`/state?page=${PAGE_ID}&ready=${document.getElementById("go") ? 0 : 1}&visible=${document.visibilityState === "visible" ? 1 : 0}`, { cache: "no-store" })).json();
     if (JSON.stringify(s) !== JSON.stringify(state)) {
       if (s.clear !== state.clear) { strokes = []; live.clear(); }
       state = s; redraw(); post([{ type: "shows", ...s }]);
@@ -90,8 +107,19 @@ document.getElementById("go").addEventListener("click", async (e) => {
   try { await navigator.wakeLock.request("screen"); } catch {}
   e.target.remove(); setup(); redraw(); report();
 });
+if (location.hash === "#selftest") {                 // a bad network: two posts get lost, and of one only the answer
+  const real = window.fetch; let n = 0;
+  window.fetch = async (u, o) => {
+    if (u !== "/ev") return real(u, o);
+    n++;
+    if (n < 3) throw new Error("lost");
+    const r = await real(u, o);
+    if (n === 3) throw new Error("answer lost");
+    return r;
+  };
+}
 setup(); redraw(); report(); poll();
-if (location.hash === "#selftest") {                 // a made-up Pencil stroke and a made-up finger stroke
+if (location.hash === "#selftest") {                 // a made-up Pencil stroke, a finger stroke, and a very long one
   document.getElementById("go").remove();
   const at = (x, y) => ({ clientX: innerWidth / 2 + x * PXMM, clientY: innerHeight / 2 + y * PXMM, bubbles: true });
   const fire = (t, x, y, id, kind, pressure) => cv.dispatchEvent(new PointerEvent(t, { ...at(x, y), pointerId: id, pointerType: kind, pressure }));
@@ -101,5 +129,8 @@ if (location.hash === "#selftest") {                 // a made-up Pencil stroke 
   fire("pointerdown", -30, 30, 2, "touch", 0);
   for (let i = 1; i <= 30; i++) fire("pointermove", -30 + 2 * i, 30, 2, "touch", 0);
   fire("pointerup", 30, 30, 2, "touch", 0);
+  fire("pointerdown", -40, 45, 3, "touch", 0);
+  for (let i = 1; i <= 3999; i++) fire("pointermove", -40 + i / 50, 45 + 5 * Math.sin(i / 200), 3, "touch", 0);
+  fire("pointerup", 39.98, 45 + 5 * Math.sin(3999 / 200), 3, "touch", 0);
 }
 </script></body></html>
