@@ -24,7 +24,8 @@ class RealStrokes:
 
     def __init__(self, held_out=False, path="data/controlsketch/prep_catdog/strokes.npy"):
         s = torch.tensor(np.load(path, allow_pickle=False), dtype=torch.float32)
-        self.s = (s[300:] if held_out else s[:300]).reshape(-1, 4, 2).to(DEV)
+        test = torch.arange(len(s)) % 4 == 0  # every 4th drawing: 50 cats and 50 dogs (the file is sorted)
+        self.s = s[test if held_out else ~test].reshape(-1, 4, 2).to(DEV)
 
     def __call__(self, n, gen=None):
         r = lambda *k: torch.rand(*k, device=DEV, generator=gen)

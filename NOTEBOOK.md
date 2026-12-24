@@ -88,7 +88,8 @@ reading of predicted pages is not usable yet. One seed, 128 test strokes.
 sketches, 40 simulated arms: open loop 1.13 mm, 12-number calibration 0.43, perfect knowledge 0.23.
 The JEPA can win about 0.2 mm, or 0.2-0.4 with an extra error a calibration cannot describe. The size
 of that extra error was chosen by us, so the real arm has to be measured before renting a GPU for the
-JEPA. Larger gear play, as the old recordings suggest, would leave more room: it depends on direction.
+JEPA.
+(I first wrote here that larger gear play would leave more room. Wrong: two fitted play numbers take it all.)
 
 **Longer run with gear play as large as the old recordings suggest (`runs/wide16`, 6,000 steps, 54 min
 on the Mac).** Unseen arms, offset score, median mm:
@@ -135,6 +136,20 @@ The JEPA itself works. Not yet planned with; the planner agent's tests used the 
 A marker line is easy to describe with a formula, so a world model has little to add. A brush is not:
 the mark depends on pressure, speed, direction, how the bristles were left by the last stroke, and how
 much ink remains. Proposed to Felix: calibration for the arm, JEPA for the brush. Not decided.
+
+**Mistake: the held-out sketches were all dogs.** The file is sorted, so drawings 300-399 are dogs, and every
+cat was trained on (200 cats, 100 dogs). So "held-out sketch strokes" above means dog strokes only. Strokes
+are turned, scaled and flipped before use, so I expect little effect, but it was not measured. Now every
+4th drawing is held out (50 cats, 50 dogs). `pic16` and `wide16` saw some of the new test drawings, so do
+not score them on the new split; retrain first. Found by the planner agent.
+
+**Closed loop through photos, 10 portraits in a row** (`docs/img/02_error_by_portrait.png`; 8 simulated arms,
+2 seeds, 0.6 mm ripple). Portraits 6-10: open loop 0.85 mm, refitted renderer 0.41, stronger calibration
+0.38, oracle 0.24. All learning happens in portrait 1. No trained JEPA has been run in this loop.
+
+![error by portrait](docs/img/02_error_by_portrait.png)
+
+The 0.007 mm result is partly circular: the control's play term is the simulator's own equation.
 
 ## Not yet verified
 - That the simulator's errors resemble the real arm's.

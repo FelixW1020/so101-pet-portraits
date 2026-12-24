@@ -133,7 +133,9 @@ class StrokeModel:
             opt.zero_grad()
             if i < 5 or i >= steps - 20:  # how far off it was and is, at the same blur
                 with torch.no_grad():
-                    (first if i < 5 else last).append(miss(self.size / 112))
+                    now = miss(self.size / 112)
+                first += [now] if i < 5 else []
+                last += [now] if i >= steps - 20 else []
         self.q = q.detach()
         return dict(fit_before=torch.stack(first).mean().item(), fit_after=torch.stack(last).mean().item())
 

@@ -157,7 +157,7 @@ against its own target:
 | CEM 6 x 48, one stroke ahead | 288 | 0.769 | 1.637 | 3.032 |
 | CEM 3 x 16 + Adam 15 | 78 | 0.910 | 1.632 | 2.972 |
 
-The model is the limit, not the planner. Every planner finds commands that the JEPA likes better than the
+(Measured with the first goal picture, see below.) The model is the limit, not the planner. In 72-100% of plans the planner finds commands that the JEPA likes better than the
 oracle's near-perfect ones, and more Adam steps make the cost lower and the drawing worse. CEM draws a
 little better because it searches less hard for the network's mistakes.
 
@@ -171,3 +171,24 @@ can be read, not because it draws better.
 
 **Speed.** With a training run on the GPU the JEPA planner needs 2.3 s per step on MPS and 0.35 s on the
 CPU, so use `--device cpu` for small checkpoints.
+
+**Stopped early (23 Dec, 19:22): the real arm was in use and the Mac had to be quiet.** INCOMPLETE:
+- Strength of the prior in the z-fit, pic16, 32 strokes: n_eff 2 gave offset score 1.14 mm, 16 gave 1.22, 128
+  gave 1.26. With 128, z drifted further from the truth than z = 0 (0.97 against 0.82). Three settings, one
+  seed: no reason to change the default yet.
+- Never ran: 600 fitting steps on 128 strokes; the plain calibration on the same strokes and in the same
+  offset score as pic16. So there is no like-for-like offset number for a calibration.
+- Never ran: any portrait drawn by a trained JEPA in the full loop (open, frozen, refitted, weights updated).
+  The planning numbers above are single plans with the TRUE z. Whether a JEPA improves from its own strokes
+  is untested. The weight update has only been checked for shapes on the untrained checkpoint.
+- Never ran: the closed loop with no extra error and with ARM_PLAY=wide; `PlayRenderer` fitted from photos
+  (its numbers are geometry only, fitted to the true noise-free line).
+- After stopping: fixed a crash of the calibration fit with 5 or fewer steps (log only; all runs used 200). All conditions pass a two-stroke check.
+
+**To continue** (heavy; not while the arm is in use):
+
+    ARM_PLAY=wide python learn_sim.py --out runs/learn/wide16 --ckpt runs/wide16/wm.pt --device cpu --extra ripple \
+        --targets data/controlsketch/prep_catdog/strokes.npy --start 300 --every 1 --steps 20 \
+        --conditions open renderer play oracle frozen jepa jepa_ft jepa_true
+
+Drawings 300-399, the only ones the JEPA has not trained on, are all dogs.
