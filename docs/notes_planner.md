@@ -1,0 +1,173 @@
+# Notes: planner, control and learning experiment
+
+Files: `renderer_model.py` (control, oracle, two extra controls), `planner.py` (planner, JEPA wrapper,
+JEPA update), `learn_sim.py` (pretend real arm, targets, metric, experiment, plot).
+
+Distances are mm between lines (nearest point on the other line, both directions, averaged), from the
+simulator's true pen path. This is smaller than the 2.24 mm in NOTEBOOK.md, which compares points at the
+same moment along the stroke and so also counts sliding along the line.
+
+## 23 Dec 2026
+
+**How much room is there? (geometry only, no pictures; 64 random arms, 64 random strokes each)**
+
+| commands planned with | median error | 10-90% of arms |
+|---|---|---|
+| nothing (open loop) | 1.47 mm | 0.82-2.26 |
+| simulator with z = 0 (the average arm) | 1.42 mm | 0.78-2.20 |
+| best plain calibration, fitted to the true pen path | 0.38 mm | 0.28-0.48 |
+| true z | 0.21 mm | 0.19-0.23 |
+
+Without an extra error, a plain calibration already gets 87% of what a perfect model gets. The rest,
+0.17 mm, is a sixth of a pixel at size 112 (1.07 mm per pixel).
+
+**Gradient descent or CEM?** Oracle with ripple 0.6 mm, 8 arms, 4 half-drawn pages, 5 strokes ahead,
+noise-free line against its own target (160 strokes). A gradient step is counted as 2 model calls.
+
+| planner | calls | median | 90% |
+|---|---|---|---|
+| none | 0 | 1.434 | 2.819 |
+| Adam 10 / 20 / 30 / 60 steps | 20 / 40 / 60 / 120 | 0.278 / 0.144 / 0.109 / 0.087 | 0.953 / 0.362 / 0.240 / 0.182 |
+| CEM | 64 / 288 / 960 | 0.698 / 0.447 / 0.362 | 2.089 / 1.679 / 1.210 |
+| CEM 3 x 16, then Adam 15 | 78 | 0.166 | 0.362 |
+
+Adam is used: 40 numbers per plan is too many for CEM. This was measured on drawn models with a
+coarse-to-fine blur; the JEPA's embedding distance has no such blur, so repeat it on a trained
+checkpoint (`--method cem` and `mix` are there).
+
+**Failed:** the bending grid of the stronger calibration used `grid_sample`, whose gradient does not exist
+on MPS. Written out by hand instead.
+
+**Failed (misleading log):** the fit printed a loss that went up during fitting, only because the blur
+gets sharper half-way. It now reports both ends at the same blur.
+
+**Can the controls learn the arm from photos?** 8 arms, 112 px photos of drawn portraits, line error
+against the noise-free line on new strokes. Median (worst arm), mm:
+
+| model | no extra, 32 strokes | 320 strokes | ripple 0.6 mm, 32 | 320 |
+|---|---|---|---|---|
+| no model | 1.222 | | 1.272 | |
+| plain calibration (12 numbers) | 0.347 (0.604) | 0.242 (0.475) | 0.506 (0.665) | 0.428 (0.601) |
+| same, 3 times the fitting steps | 0.327 (0.663) | not run | 0.525 (0.696) | 0.423 (0.595) |
+| + 6 x 6 bending grid + direction shift | 0.308 (0.435) | 0.269 (0.344) | 0.493 (0.627) | 0.449 (0.549) |
+| + 12 x 12 grid instead | not run | not run | 0.462 (0.585) | 0.384 (0.490) |
+| simulator equations, z fitted | 0.121 (0.271) | 0.060 (0.083) | 0.397 (0.512) | 0.378 (0.419) |
+
+- The plain calibration is not under-fitted: more steps change nothing.
+- z can be read from 112 px photos to 0.06 mm, so size 112 does not hide the backlash and the lag.
+- With the ripple even a perfect z-fit stops at 0.38 mm. **Fitting only z cannot learn an error that is
+  outside z.** Beating the control there needs the weight update.
+- The 6 x 6 grid is wider than the ripple's waves, so the stronger control uses 12 x 12.
+
+**Re-planning often does not help.** Oracle, ripple, 8 arms, 2 portraits: whole-page error 0.222 mm when
+planning every 5 strokes (40 steps), 0.224 every 2, 0.215 every stroke (30 steps); open loop 1.225. An arm
+that makes the same error on every stroke gives a new photo nothing to say that the last one did not. So
+the photos help only through learning. The experiments plan every 5 strokes with 30 steps.
+
+**Headroom on real sketches (geometry only, CPU).** 80 ControlSketch cats and dogs (every 5th of
+`prep_catdog/strokes.npy`), 40 arms, 32 strokes each, calibrations fitted to the true noise-free line
+of 320 strokes, so these are best cases for the controls. Median mm:
+
+| extra error | open | plain calibration | stronger calibration | true z only | true z + extra | gap plain - ceiling (10-90% of arms) | gap stronger - ceiling |
+|---|---|---|---|---|---|---|---|
+| none | 1.125 | 0.430 | 0.388 | 0.231 | 0.231 | 0.199 (0.086-0.324) | 0.146 |
+| ripple 0.3 mm | 1.137 | 0.462 | 0.396 | 0.286 | 0.232 | 0.223 (0.133-0.331) | 0.164 |
+| ripple 0.6 mm | 1.186 | 0.537 | 0.422 | 0.402 | 0.242 | 0.293 (0.237-0.363) | 0.191 |
+| ripple 1.0 mm | 1.215 | 0.665 | 0.508 | 0.591 | 0.261 | 0.415 (0.366-0.523) | 0.249 |
+| click 0.6 mm | 1.151 | 0.480 | 0.396 | 0.417 | 0.233 | 0.254 (0.152-0.333) | 0.158 |
+
+The size of the extra error is my choice and it decides how much a JEPA can win. It has to be measured
+on the real arm before the simulated gap means anything there.
+
+**JEPA path, checked with the untrained `runs/smoke/wm.pt` (shapes and gradients only).** Gradients of the
+planner's cost with respect to commands and z agree with finite differences (double precision, 5 strokes
+ahead). z update and per-arm weight update run; the shared weights stay untouched; all JEPA conditions run
+through `learn_sim.py`.
+
+**The z update works on a perfect JEPA.** Test only: a stand-in network whose embedding is the ink itself
+and whose prediction is the simulator without noise, run through the same `JEPAModel.update`. After 32
+strokes the line error fell from 1.775 to 0.157-0.169 mm, about the same for n_eff 4, 16 and 64. So if
+the real JEPA fails to learn an arm, look at the network first, not at the update.
+
+**Failed: out of memory at my own cap of 1.4 GB.** Three causes. (1) One `sim.ideal` call with 40 strokes makes
+the MPS driver keep 1.1 GB for good, although 26 MB is in use; rendering in smaller chunks takes 36 MB.
+(2) MPS queues work, so finished buffers pile up; the planner now waits once per step. (3) The JEPA is
+planned 2 arms at a time at the default size.
+
+**First full experiment: ripple 0.6 mm, default gear play** (`runs/learn/drawn_ripple`, plot inside). 8 arms,
+2 seeds, 10 portraits of 32 strokes, 80 real sketches. Whole-page distance, median over arms (10-90%):
+
+| condition | portrait 1 | portraits 6-10 |
+|---|---|---|
+| open loop | 0.920 | 0.849 (0.711-1.406) |
+| plain calibration, refitted | 0.920 | 0.411 (0.379-0.556) |
+| stronger calibration (12 x 12 grid) | 0.920 | 0.384 (0.349-0.525) |
+| simulator equations, z fitted | 0.876 | 0.362 (0.341-0.447) |
+| oracle without the ripple | 0.354 | 0.361 (0.334-0.438) |
+| oracle | 0.244 | 0.244 (0.230-0.325) |
+
+Control minus oracle: 0.163 mm, above 0 for 8 of 8 arms. The control learns all it can from ONE portrait
+and is flat after that. A learning curve that improves over ten portraits needs something that is slow to
+learn, and nothing here is. With each stroke held against its own target the gap is 0.201 mm.
+
+**Two play numbers close the gap** (geometry only, CPU, 40 arms, 32 strokes each, 80 real sketches, controls
+fitted to 320 noise-free strokes; plans now also refined on line distance, so numbers differ a little from
+the first table). "+ play" is the textbook dead band: two fitted numbers, no lag. Median mm, and the
+median gap to the ceiling:
+
+| gear play | extra | open | plain | stronger | plain + play | + play + 12 x 12 grid | true z only | ceiling |
+|---|---|---|---|---|---|---|---|---|
+| default | none | 1.120 | 0.387 (gap 0.181) | 0.357 (0.147) | **0.221 (0.007)** | not run | = ceiling | 0.206 |
+| default | ripple 0.6 | 1.134 | 0.483 (0.270) | 0.437 (0.212) | 0.406 (0.185) | 0.320 (0.111) | 0.396 (0.166) | 0.216 |
+| default | ripple 1.0 | 1.223 | not run | not run | 0.583 (0.360) | 0.474 (0.257) | not run | 0.232 |
+| default | click 0.6 | 1.149 | not run | not run | 0.296 (0.084) | 0.237 (0.028) | not run | 0.207 |
+| **wide** | none | 1.288 | 0.640 (0.386) | 0.638 (0.374) | **0.247 (0.007)** | not run | = ceiling | 0.237 |
+| **wide** | ripple 0.6 | 1.303 | 0.700 (0.449) | 0.657 (0.402) | 0.426 (0.179) | not run | 0.413 (0.164) | 0.241 |
+
+Larger gear play does leave a plain calibration further behind (0.39 instead of 0.18 mm), but that room is
+not the JEPA's: a calibration with two more numbers takes all of it. What z describes, 14 fitted numbers
+describe as well. Only errors outside z are left, and those can be learned only by changing weights.
+
+**JEPA `runs/pic16/wm.pt` (1,500 steps, default play). Fitting z from photos and commands.** 8 arms, 24 new
+strokes per arm from held-out sketches. Offset score as in `train_wm.py`, median over arms:
+
+| z | offset score | the same z put into the simulator is off by |
+|---|---|---|
+| true | 1.14 mm | 0 |
+| 0 (average arm) | 1.76 | 0.78 mm |
+| another arm's | 2.06 | 1.25 |
+| fitted to 4 / 8 / 16 strokes | 1.13 / 1.27 / 1.15 | 0.64 / 0.47 / 0.42 |
+| fitted to 32 / 64 / 128 strokes | 1.22 / 1.18 / 1.07 | 0.46 / 0.37 / 0.39 |
+
+As commanded: 1.77 mm mean shift. So 4 strokes are enough to get all this network can give. But only some
+of z is learned. Error of each fitted number after 128 strokes, where 1 means nothing was learned: rotation
+0.17, offset 0.23, line width 0.47; scale 1.09, warp 1.03, press 1.24, backlash 1.29, lag 1.46. What it
+gets right is what a plain calibration gets right.
+
+**Planning through pic16 (told the true z).** 8 arms, 4 half-drawn pages, 160 strokes, noise-free line
+against its own target:
+
+| planner | calls | median | 90% | JEPA's own cost |
+|---|---|---|---|---|
+| commands = targets | 0 | 1.026 | 1.974 | 3.286 |
+| the oracle's plan | - | 0.134 | 0.376 | 3.222 |
+| Adam 15 / 30 / 60 | 30 / 60 / 120 | 0.886 / 1.000 / 1.070 | 1.625 / 1.701 / 1.903 | 2.977 / 2.933 / 2.927 |
+| Adam 30, one stroke ahead | 60 | 0.874 | 1.642 | 2.988 |
+| CEM 4 x 16 / 6 x 48 | 64 / 288 | 0.975 / 0.788 | 1.778 / 1.704 | 3.215 / 3.089 |
+| CEM 6 x 48, one stroke ahead | 288 | 0.769 | 1.637 | 3.032 |
+| CEM 3 x 16 + Adam 15 | 78 | 0.910 | 1.632 | 2.972 |
+
+The model is the limit, not the planner. Every planner finds commands that the JEPA likes better than the
+oracle's near-perfect ones, and more Adam steps make the cost lower and the drawing worse. CEM draws a
+little better because it searches less hard for the network's mistakes.
+
+**Failed: a better goal picture.** One stroke ahead the oracle's command cost 1.23, although 1 should mean "the
+stroke is missing". I suspected my goal (a clean line painted into the photo) and tried eight combinations:
+goal photographed 1, 4 or 16 times by the camera model, cost on all patches, touched patches, or touched
+patches and neighbours. The cost became sensible (0.17-0.40), but the oracle's command still beat the
+uncorrected one for only 54-65% of strokes, against 94-97% for one that is 3 mm off each way. Drawn error was
+0.87-0.93 mm for the three variants tried in planning. The network sees 3 mm errors, not 1 mm ones. The 4-photo goal is kept because its cost
+can be read, not because it draws better.
+
+**Speed.** With a training run on the GPU the JEPA planner needs 2.3 s per step on MPS and 0.35 s on the
+CPU, so use `--device cpu` for small checkpoints.

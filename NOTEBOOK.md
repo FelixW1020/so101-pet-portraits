@@ -4,9 +4,9 @@ Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (23 Dec 2026)
 - Simulator works (`sim.py`).
-- **The JEPA beats "as commanded" for the first time:** 1.20 against 2.20 mm on unseen arms, once it
-  also sees the commanded stroke as a picture. It is told the arm's numbers; on the real arm those
-  must be fitted from photos, which is not shown yet.
+- **The JEPA beats "as commanded" clearly in simulation:** 0.78 against 2.47 mm on unseen arms with
+  realistic gear play (`runs/wide16`). It is told the arm's numbers; fitting them from photos with
+  this JEPA is the next test and is not shown yet.
 - **Open question for the whole claim:** a plain calibration may leave the JEPA little to win (below).
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real.
 - Arm code written and dry-run only (`arm/`, `docs/notes_arm.md`). The arm has not moved.
@@ -90,6 +90,26 @@ sketches, 40 simulated arms: open loop 1.13 mm, 12-number calibration 0.43, perf
 The JEPA can win about 0.2 mm, or 0.2-0.4 with an extra error a calibration cannot describe. The size
 of that extra error was chosen by us, so the real arm has to be measured before renting a GPU for the
 JEPA. Larger gear play, as the old recordings suggest, would leave more room: it depends on direction.
+
+**Longer run with gear play as large as the old recordings suggest (`runs/wide16`, 6,000 steps, 54 min
+on the Mac).** Unseen arms, offset score, median mm:
+
+| step | JEPA | on held-out sketch strokes | JEPA, wrong arm's numbers | as commanded |
+|---|---|---|---|---|
+| 1,500 | 1.29 | 1.23 | 2.73 | 2.47 |
+| 3,000 | 0.97 | 0.94 | 2.60 | 2.47 |
+| 4,500 | 0.79 | 0.82 | 2.72 | 2.47 |
+| 6,000 | 0.78 | 0.76 | 2.64 | 2.47 |
+
+The score reads the true page at 0.21 mm. The decoder score now agrees in direction (1.17 against
+1.34 mm). The last 1,500 steps gained almost nothing, but the learning rate was near its end by then,
+so this does not show the model's limit. One seed, 128 test strokes.
+
+**The controls learn, and leave little (planner agent, 8 simulated arms, 10 portraits, default gear play,
+0.6 mm extra ripple).** Whole-page error over portraits 6-10, median mm: open loop 0.85, plain
+calibration 0.41, stronger calibration 0.38, perfect knowledge 0.24. The JEPA has to land between
+0.38 and 0.24 to be worth anything there. Not yet run with the larger gear play, and the JEPA itself
+is not in this comparison yet.
 
 ## Not yet verified
 - That the simulator's errors resemble the real arm's.
