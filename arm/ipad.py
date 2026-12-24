@@ -28,7 +28,7 @@ PAGE_MM, PORT = 120.0, 8766
 FWD, TILT, SURFACE = 26.5, 60.0, 0.7   # cm to the page's middle, pen angle, glass above the table: 20 deg or more from every joint limit
 #                                 even with a loose elbow and the iPad 1 cm off (scanned 23 Dec; 28 cm and 62.5 deg ran out of reach)
 SILENT_MS = 1000                 # the page asks for news every 150 ms; quiet for longer means it is gone
-PRESS = 0.2                      # cm below first touch while drawing on the glass, held there by the encoders
+PRESS = 0.15                     # cm below first touch while drawing on the glass, held there by the encoders
 TAG_MM = 28.0
 TAGS = {0: (-87.0, -58.0), 1: (87.0, -58.0), 2: (87.0, 0.0), 3: (87.0, 58.0), 4: (-87.0, 58.0), 5: (-87.0, 0.0)}   # mm from the middle
 SCREEN_MM = (227.1, 157.8)       # 11-inch iPad, lying across the arm's front

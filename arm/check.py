@@ -5,7 +5,7 @@
     $PY check.py servo                # where the pen would really go, with this arm's measured lag and play
     $PY check.py rig                  # the code that drives the arm, against a pretend arm (stops included)
     $PY check.py ipad                 # a pretend iPad, moved and turned: does the arm find it by touching it?
-    $PY check.py ipad recorded        # the same with the arm hanging as it did in old recordings
+    $PY check.py ipad recorded [hard] [at=0]  # the same with the arm hanging as it did in old recordings; hard: glass that does not give
     $PY check.py ipad faults [healthy]  # it locks, slides, reports twice, or a finger touches it: does the arm stop in time?
     $PY check.py faults               # the same when readings, the connection, the loop or the person go wrong
     $PY check.py brush                # brush strokes on paper: planned height, floor, taper, the session's 96 strokes
@@ -141,6 +141,7 @@ class PretendBus:
         self.x = geom.unraw(start)[:4].astype(float); self.y = self.x.copy()
         self.box = None          # (page x0, y0, x1, y1, height cm): something in the way
         self.hard = False        # True: the pen stops at the paper or box instead of pressing in
+        self.push = 0.0          # hard: mm the motors aimed past it, at most
         self.stuck, self.writes, self.touching, self.deepest = None, [], False, 9.0
         clock.tick = self.step
 
@@ -157,13 +158,15 @@ class PretendBus:
             y = np.where(self.moving, np.clip(self.y, self.x - self.play, self.x + self.play), self.y)
             if self.stuck is not None:
                 y[self.stuck] = self.y[self.stuck]
+            self.y = y                                         # first: how the arm hangs may depend on it
             if self.hard:
-                for _ in range(200):
-                    t = self.tip(y)
-                    if t[2] >= self.ground(t):
-                        break
-                    y = y - [0, 0.05, 0, 0]
-            self.y = y
+                t = self.tip(); self.push = max(self.push, (self.ground(t) - t[2]) * 10)      # play taken up, glass away: how far would it go?
+                if t[2] < self.ground(t) - 0.005:              # it stands 0.05 mm in, so that a touch is noticed
+                    lo, hi = 0.0, 10.0
+                    for _ in range(14):
+                        m = (lo + hi) / 2; self.y = y - [0, m, 0, 0]; t = self.tip()
+                        lo, hi = (m, hi) if t[2] < self.ground(t) - 0.005 else (lo, m)
+                    self.y = y - [0, lo, 0, 0]
 
     def tip(self, y=None):
         q = np.r_[(self.y if y is None else y) + self.sagdeg, geom.ROLL]
@@ -579,8 +582,8 @@ def ipad_check():
     class PretendScreen(ipad.Screen):
         """A glass plate somewhere that notes where the pretend pen touches it, behind a pretend server.py: everything
         above _get is the real code. gone_after: it locks at that tap, before reporting it (for gone_for s). twice: s after which every
-        tap is reported again. slide: cm it slides away from the arm at the third tap."""
-        def __init__(self, r, b, really, gone_after=None, twice=None, slide=0.0, gone_for=1e9, resized=None):
+        tap is reported again. deaf: from this tap on the page is awake but does not feel the pen. slide: cm it slides away from the arm at the third tap."""
+        def __init__(self, r, b, really, gone_after=None, twice=None, slide=0.0, gone_for=1e9, resized=None, deaf=99):
             self.r, self.log, self.live, self.n, self.gone, self.taps, self.again = r, [], None, 0, None, 0, []
             tick, self.held, self.size_now = b.step, [], [1180, 820]
 
@@ -597,7 +600,8 @@ def ipad_check():
                         self.live = []; self.taps += 1
                         if self.taps == gone_after:
                             self.gone = now
-                        self.put(type="down", x=x, y=y)
+                        if self.taps < deaf:
+                            self.put(type="down", x=x, y=y)
                         if twice:
                             self.again.append((now + twice, dict(x=x, y=y)))
                         if self.taps == resized:
@@ -625,9 +629,9 @@ def ipad_check():
                 return dict(clear=self.n)
             return dict(next=len(self.log), events=self.log[int(path.split("=")[1]):])
 
-    def ready(play, bus=PretendBus, sag=(1.8, 2.0), **kw):
+    def ready(play, bus=PretendBus, sag=(1.8, 2.0), hard=False, **kw):
         r, b = fresh(play=play, stick=1.3, bus=bus, sag=(0.0, *sag, 0.0)); s = r.s; s.surface, s.fwd, s.tilt = ipad.SURFACE, ipad.FWD, ipad.TILT; s.forget_paper()
-        really = copy.deepcopy(s); b.paper = (0.75, 0.05, -0.1); b.deepest = 9
+        really = copy.deepcopy(s); b.paper = (0.75, 0.05, -0.1); b.deepest = 9; b.hard = hard
         return r, b, really, kw
     if sys.argv[2:3] == ["faults"]:
         stopped = []
@@ -640,8 +644,8 @@ def ipad_check():
             g = np.array([(x, y) for x in (.1, .5, .9) for y in (.1, .5, .9)]); off = np.linalg.norm(r.s.to_table(g) - really.to_table(g), axis=1).max() * 10
             if want[:1] == "?":                        # may stop, but only for this reason
                 want = want[1:] if res == "stopped" else ""
-            good = (res == "stopped") == bool(want) and (not want or want in why) and deep < limit and up and (bool(want) or off < 1)
-            ok(f"{name} (play {play})", good, f"{scr.taps} taps, at most {deep:.1f} mm deep; " + ((why[:75] + " ... " + why[-70:] if len(why) > 150 else why) if why else f"accepted, page within {off:.1f} mm; " + next((t for t in said if "Back at" in t), "")))
+            good = (res == "stopped") == bool(want) and (not want or want in why) and deep < limit and b.push < 5 and up and (bool(want) or off < 1)
+            ok(f"{name} (play {play})", good, f"{scr.taps} taps, at most {deep:.1f} mm deep{f', motors aim {b.push:.1f} mm past the glass' if b.hard else ''}; " + ((why[:75] + " ... " + why[-70:] if len(why) > 150 else why) if why else f"accepted, page within {off:.1f} mm; " + next((t for t in said if "Back at" in t), "")))
         def finger(scr):
             asked = []
             def ask(t):
@@ -653,6 +657,7 @@ def ipad_check():
         if sys.argv[3:] == ["healthy"]:                # nothing is wrong: none of these may be refused
             for play in ("small", "elbow 1", "elbow 2", "large", "shoulder"):
                 case("hangs as recorded", play, "", 5, bus=RecordedBus)
+                case("hangs as recorded, glass does not give", play, "", 5, bus=RecordedBus, hard=True)
                 for sag in ((1.8, 2.0), (3.0, 1.0)):
                     case(f"hangs {sag[0]}/{sag[1]} deg, more with reach", play, "", 5, bus=GrowingBus, sag=sag)
                 for sag in ((2.5, 2.5), (1.0, 4.0)):   # more than was ever recorded: the far edge may be out of reach
@@ -660,6 +665,9 @@ def ipad_check():
             return
         for play in ("small", "elbow 1", "elbow 2"):
             case("undisturbed", play, "", 4.5)
+        for play in ("small", "elbow 1", "elbow 2", "large", "shoulder"):
+            for tap in ((1, 2, 5) if play == "small" else (2,)):
+                case(f"does not feel the pen from tap {tap} on, glass does not give", play, "reports nothing", 5, bus=RecordedBus, hard=True, deaf=tap)
         case("silent for 3 s at the 2nd tap, then back", "elbow 1", "", 4.5, gone_after=2, gone_for=3)
         case("leaves full screen at the 3rd tap", "elbow 1", "changed its size", 4.5, resized=3)
         case("goes silent at the 1st tap, a person pressing Enter", "elbow 1", "went silent", 4, gone_after=1)
@@ -683,13 +691,14 @@ def ipad_check():
     given = next((a for a in sys.argv[2:] if a.endswith(".npy")), None)      # your own strokes: one case, and a picture
     if given:
         strokes = np.load(given)
-    recorded = "recorded" in sys.argv; bus = RecordedBus if recorded else PretendBus
-    which = [a for a in sys.argv[2:] if a[0] not in "0." and a not in (given, "recorded")] or ["small", "elbow 1"]; press = float(next((a for a in sys.argv[2:] if a[0] in "0." and a != given), ipad.PRESS))
+    recorded, hard = "recorded" in sys.argv, "hard" in sys.argv; bus = RecordedBus if recorded else PretendBus
+    which = [a for a in sys.argv[2:] if a[0] not in "0." and a not in (given, "recorded", "hard") and a[:3] != "at="] or ["small", "elbow 1"]; press = float(next((a for a in sys.argv[2:] if a[0] in "0." and a != given), ipad.PRESS))
     for name, play in ((n, {**PLAY, **GUESSES}[n]) for n in which):
-        for df, dl, turn in ((0.8, -1.0, 3.0),) if given else ((0, 0, 0), (0.8, -1.0, 3.0), (-0.7, 0.9, -4.0)):
+        places = ((0, 0, 0), (0.8, -1.0, 3.0), (-0.7, 0.9, -4.0)); at = [int(a[3:]) for a in sys.argv if a[:3] == "at="] or ([1] if given else [0, 1, 2])
+        for df, dl, turn in (places[k] for k in at):
             r, b = fresh(play=play, stick=1.3, bus=bus); s = r.s; s.surface, s.fwd, s.tilt = ipad.SURFACE, ipad.FWD, ipad.TILT; s.forget_paper()
             really = copy.deepcopy(s); really.fwd += df; really.left += dl; really.turn += turn
-            b.paper = (0.75, 0.05, -0.1); scr = PretendScreen(r, b, really); said, asked = [], []
+            b.paper = (0.75, 0.05, -0.1); b.hard = hard; scr = PretendScreen(r, b, really); said, asked = [], []
             res = R.guarded(r, lambda: (scr.clear(), r.touch(lambda t: asked.append(1) or "", say=said.append, screen=scr)))
             good = res != "stopped"; off, pieces, inked, broken, deep, tapped = [], [], [], [], 9, -b.deepest * 10
             if good:
@@ -714,7 +723,7 @@ def ipad_check():
                 two = np.hstack([want, np.zeros((600, 20)), ipad.ink(scr.strokes(), 600)])
                 cv2.imwrite(str(HERE / f"out/ipad_sim_{name.replace(' ', '')}.png"), np.round(255 * (0.8 - 0.75 * two)).astype(np.uint8)); print(f"  {r.clock.t / 60:.1f} min of arm time")
             ok(f"iPad {df * 10:+.0f} mm out, {dl * 10:+.0f} mm left, {turn:+.0f} deg, play {name}", good and np.median(off) < (1.5 if name == "small" else 2.5) and deep > -draw.FLOOR,
-               f"{len(strokes)} strokes: {pieces.count(1)} in one piece, {len(broken)} broken {broken[:3]}, {pieces.count(0)} never touched; line off by {np.median(off):.2f} mm (median), {off.max():.2f} worst; at most {tapped:.1f} mm deep tapping, {-deep * 10:.1f} drawing; {len(asked)} Enters; " + next((t for t in said if "iPad lies" in t), "")[:75])
+               f"{len(strokes)} strokes: {pieces.count(1)} in one piece, {len(broken)} broken {broken[:3]}, {pieces.count(0)} never touched; line off by {np.median(off):.2f} mm (median), {off.max():.2f} worst; at most {tapped:.1f} mm deep tapping, {-deep * 10:.1f} drawing{f', motors aim {b.push:.1f} past the glass' if hard else ''}; {len(asked)} Enters; " + next((t for t in said if "iPad lies" in t), "")[:75])
 
 
 def brush_check(n=600):

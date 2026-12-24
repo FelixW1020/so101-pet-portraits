@@ -17,7 +17,7 @@ Ctrl+C at any time: the pen lifts 2 cm and the arm holds. Last resort and the wa
 | 5 | `$PY rig.py photo-pose GO`, then `$PY ipad.py look --save --i-may-use-the-camera` | Finds the iPad by its six tags, says how to shift it | Shift it as told, repeat until "It lies well" |
 | 6 | `$PY rig.py touch --ipad GO` | Taps five points, then the first one again to see whether anything slid. Until the first tap it waits for Enter at each 0.5 mm; after that the iPad stops it. It stops and lifts by itself if the iPad stays silent for 5 s | First point: watch from the side. Stop with `q` if the tip presses and the iPad says nothing |
 | 7 | `$PY draw.py air circle --ipad GO` | A circle 3 cm above the glass | Smooth? Nothing in the way? |
-| 8 | `$PY draw.py paper circle --ipad GO`, then `square` | 4 strokes each | Gaps at reversals = a loose joint: carry on, that is data |
+| 8 | `$PY draw.py paper circle --ipad --press 0.1 GO`, then without `--press`, then `square` | 4 strokes each | First circle: watch the tip from the side. If it bends more than about 4 mm or the iPad shifts, Ctrl+C. Gaps at reversals = a loose joint: carry on, that is data |
 | 9 | `$PY draw.py paper ../data/ipad_dog.npy --ipad GO` | The dog, 32 strokes, about 5 min | Watch |
 | 10 | `handoff GO`, `release GO`, stylus out, `park GO` | Folds | |
 

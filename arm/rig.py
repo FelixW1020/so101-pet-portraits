@@ -59,6 +59,7 @@ HANGS = 3.0             # cm the tip may be beside its goal at a touch. The elbo
 STEP = 0.05             # cm per Enter in `touch`
 FIRST_FLOOR = 1.0       # cm past the expected touch that the very first point may go: only a ruler says where it is
 GLASS_FLOOR = 0.4       # cm the encoders may see the pen under the last tap on the iPad while it reports nothing
+DEAF = 0.3              # cm the goal may get ahead of the pen before it counts as standing on glass that does not feel it (healthy taps: 0.14)
 SLID, ASTRAY = 2.0, 4.0 # mm the iPad may seem to have slid between its first and last tap; cm the first tap may lie from the pen
 HOLD = 5.0              # brush: the nudge grows by this many times the error per second
 HOLD_DEG = 3.0          # deg, the most it may move a joint's goal
@@ -382,7 +383,7 @@ class Rig:
             else:
                 if screen:
                     raise Stop(f"the iPad reports touches at point {n} although the pen was lifted again and again")
-            h, base = target, self.loads()
+            h, base, hang = target, self.loads(), low          # hang: the most the arm hung below its goals since hovering here
             while True:
                 a = ask("  Enter = 0.5 mm lower, 1 to 5 = that many mm lower, t = " + ("the tip left a dot" if brush else "it touches") + ", q = stop: ").strip().lower()
                 if a == "t":
@@ -391,8 +392,11 @@ class Rig:
                     raise Stop("stopped by you")
                 if a and a not in "12345":
                     continue
-                if screen and met:
-                    under = met[0 if n > n_fit else -1] - (h + self.sag(0.0)[2])
+                if screen:
+                    d = self.sag(0.0)[2]; hang = max(hang, -d)
+                    if hang + d > DEAF:
+                        raise Stop(f"the goal went {(hang + d) * 10:.0f} mm further down than the pen, so the pen stands on something, and the iPad reports nothing. Does the iPad feel the stylus? Try it by hand (`ipad.py watch`)")
+                    under = met[0 if n > n_fit else -1] - (h + d) if met else 0.0
                     if under > GLASS_FLOOR:
                         raise Stop(f"the encoders see the pen {under * 10:.0f} mm lower than at the last tap, and the iPad reports nothing")
                 by = int(a) / 10 if a else STEP

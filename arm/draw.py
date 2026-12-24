@@ -470,7 +470,7 @@ def main():
     ap.add_argument("--speed", type=float, default=DRAW_MM_S, help="mm/s on the paper (a stroke's own speed in the .json wins)")
     ap.add_argument("--sheet", type=int, nargs="+", help="only these sheets of a session")
     ap.add_argument("--no-hold", action="store_true", help="brush and iPad: do not correct the height from the encoders while drawing")
-    ap.add_argument("--press", type=float, help=f"cm below first touch (default {PRESS}, on the iPad 0.2)")
+    ap.add_argument("--press", type=float, help=f"cm below first touch (default {PRESS}, on the iPad 0.15)")
     ap.add_argument("--no-photo", action="store_true")
     ap.add_argument("--ipad", action="store_true", help="on the iPad: no camera, no sheets to change")
     ap.add_argument("--bar", type=float, default=100.0, help="measured length of the sheet's 100 mm bar")

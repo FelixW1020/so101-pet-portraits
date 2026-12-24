@@ -276,3 +276,15 @@ comes near it, JEPA has nothing to add to line drawing.
 *Known weakness.* With a loose elbow 3 to 5 of 16 strokes still break where the elbow changes direction. I changed the check to
 report those instead of judging them.
 
+**Third review: one gap, closed** (simulation only). The page can be awake and still not feel the stylus (a sleeping Pencil, a mesh
+tip that lost contact). On glass that does not give, the encoders never see the pen go too low, so nothing stopped the motors before
+the 6 mm floor. Now the arm stops when the goal gets 3 mm ahead of the pen: the motors aim at most 3.7 mm past the glass.
+- *Pretend glass that does not give* (`check.py ipad recorded hard`) showed what the soft one hid: steering cannot reach its height
+  there and pushes until its limit. Normal arm, press 1.5 mm: line off by about 0.5 mm, not 0.24, and the motors aim up to 6.5 mm past
+  the glass. The real stylus lies somewhere between the two. On 21 Dec a press of 4 mm was fine; **6.5 mm has not been tried.**
+- *Press 1.5 mm instead of 2.* The reviewer proposed 1 mm; here that broke 1 of 48 strokes on hard glass and a few on soft glass.
+- *My hard glass flickered at first* and broke 4 to 6 strokes of 16 at any press: it worked out the hang from the previous position.
+  Pieces of 0.00 s gave it away.
+- The reviewer's scripts had tested the ordinary arm in the round before (the swap of the arm did nothing). My own checks with the
+  recorded hang were not affected, and the corrected scripts agree with them.
+
