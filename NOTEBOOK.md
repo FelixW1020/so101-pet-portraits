@@ -13,6 +13,10 @@ Every approach tried, including the ones that failed, and what replaced them.
 - Planner, controls and learning test written (`docs/notes_planner.md`).
 - Not started: anything on the real arm, any GPU rental, any GitHub repo. Each needs Felix's go-ahead.
 
+**Two sessions work here since 23 Dec, 19:08.** Session 59029d: arm/, brush.py, gate.py, sim.py, model.py,
+train_wm.py, this file and the plan. Session a7eccb: artist/, learn_sim.py, planner.py, renderer_model.py,
+docs/notes_planner.md, runs/show. Commit with explicit paths. Neither moves the arm without Felix's go-ahead.
+
 ## 23 Dec 2026
 
 **Simulator.** 18 hidden numbers describe how an arm goes wrong (offset, rotation, scale, warp,
@@ -107,8 +111,8 @@ The score reads the true page at 0.21 mm. The decoder score now agrees in direct
 so this does not show the model's limit. One seed, 128 test strokes.
 
 **The controls learn, and leave little (planner agent, 8 simulated arms, 10 portraits, default gear play,
-0.6 mm extra ripple).** Whole-page error over portraits 6-10, median mm: open loop 0.85, plain
-calibration 0.41, stronger calibration 0.38, perfect knowledge 0.24. The JEPA has to land between
+0.6 mm extra ripple).** Whole-page error over portraits 6-10, median mm: open loop 0.87, plain
+calibration 0.42, stronger calibration 0.40, perfect knowledge 0.25. The JEPA has to land between
 0.38 and 0.24 to be worth anything there. Not yet run with the larger gear play, and the JEPA itself
 is not in this comparison yet.
 
@@ -145,8 +149,16 @@ are turned, scaled and flipped before use, so I expect little effect, but it was
 not score them on the new split; retrain first. Found by the planner agent.
 
 **Closed loop through photos, 10 portraits in a row** (`docs/img/02_error_by_portrait.png`; 8 simulated arms,
-2 seeds, 0.6 mm ripple). Portraits 6-10: open loop 0.85 mm, refitted renderer 0.41, stronger calibration
-0.38, oracle 0.24. All learning happens in portrait 1. No trained JEPA has been run in this loop.
+2 seeds, 0.6 mm ripple). Portraits 6-10: open loop 0.87 mm, refitted renderer 0.42, stronger calibration
+0.40, oracle 0.25. All learning happens in portrait 1.
+
+*Corrected 23 Dec, 20:35:* these were 0.85 / 0.41 / 0.38 / 0.24. `torch.median` returns the lower of the two
+middle values when their number is even, which matters with 4 or 8 arms. The plot still shows the old values.
+
+**A trained JEPA in the same loop (`wide16`, large gear play, 0.6 mm ripple, 4 arms, 1 seed; run by the second
+session).** Portraits 6-10, true medians: JEPA 0.614 mm, plain calibration 0.603, calibration + play 0.399,
+perfect knowledge 0.301. The JEPA ties with the plain calibration and loses to two extra numbers for play. A
+second seed is running.
 
 ![error by portrait](docs/img/02_error_by_portrait.png)
 
