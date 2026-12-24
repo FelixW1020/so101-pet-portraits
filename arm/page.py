@@ -59,6 +59,10 @@ class Setup:
     def save(self):
         SETUP.write_text(json.dumps(asdict(self), indent=1) + "\n")
 
+    def forget_paper(self):
+        """The measured paper heights hold for one pen in one grip."""
+        self.paper_z, self.paper_m, self.paper_measured, self.trim = [0.0] * 3, [0.0] * 3, "", Setup().trim
+
     # -- page <-> table
     def to_table(self, xy):
         """(..., 2) page fractions -> (..., 2) cm (in front of the axis, to the arm's left)."""
@@ -209,7 +213,7 @@ def main():
             sys.exit(f"Not saved: {e}")
     if a.save:
         if a.search or a.pen or a.out or new_tip:                     # a new pen or placement voids the measured heights
-            s.paper_z, s.paper_m, s.paper_measured, s.trim = [0.0] * 3, [0.0] * 3, "", Setup().trim
+            s.forget_paper()
         s.save()
         print(f"Saved {SETUP}")
 

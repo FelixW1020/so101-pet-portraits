@@ -190,3 +190,28 @@ The arm repeats itself; it does not obey. The error comes from direction and pos
 - Real height error. Step B6 of `SESSION.md` measures it in 2 minutes without ink: go on only at 0.5 mm rms or less.
 - How wide this brush paints per mm of press, whether bristles recover between strokes, and whether 11 s is long enough or too long for its ink.
 - Bending of the printed parts under the brush. The encoders cannot see it.
+
+## 23 Dec, late evening: faults found by the second session, and the fixes (pretend arm only)
+
+`check.py faults` holds all of them (17 cases). On the version before (69444ce) it fails.
+
+| Fault | Before | Now |
+|---|---|---|
+| One wrong position reading | shoulder +15 deg once: goal 78 mm under the paper, pen pushed 70 mm "into" the table | read twice more, middle value taken: nothing changes |
+| A reading that stays wrong | the same | stops; the joint is not aimed at a place that lowers the pen; lift |
+| No answer from the motors in a stroke | the program ended with the pen 2 mm in the paper | lift without readings; says so if the arm is really gone |
+| Ctrl+C twice | second one cut the lift off | counts once |
+| Ctrl+C while folding | first goal 121 deg from where the arm was | holds, sends nothing |
+| The loop pauses 1 s | caught up at 97-133 deg/s | goes on at the planned speed (45 at most) |
+| A goal far away or not a number | sent | refused above 3 deg a step |
+| New grip, old paper height | pressed 7 mm | `grip` and `release` forget pen length and paper height, on disk |
+| Failed `grip`, or "no" to `park` | arm rose 2 cm with hands at the jaws | does not move |
+| Something 20 mm high on the page | 16 mm pushed in | 9-11 mm: stops when the encoders see the tip 8 mm high (12 mm in a line) |
+
+- *First try:* 8 mm in a line too. With a loose elbow it stopped 8 of 33 good strokes, so 12 mm there; then 0 of 33.
+- If the play sits in the shoulder, 12 of 33 marker strokes still stop on the load, as before. Only the arm can tell.
+- *Left as it is:* so101_core/park.py, shared by all projects, reads the start pose once before folding. A wrong
+  value there would jerk the arm. Never seen; the packets have checksums. geometry_dash/arm.py has the same pattern
+  as the first fault. Here its class is wrapped (`checked_arm`); the file itself is not changed.
+- *One of my lock tests proved nothing* (run from the wrong folder, it failed on a missing file). Repeated: refused.
+

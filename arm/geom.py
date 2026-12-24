@@ -143,6 +143,8 @@ def solve_still(xyz, elbow, tilt, pen=PEN):
 
 def raw(deg5):
     """(N,5) degrees -> (N,5) motor units, rounded and kept inside the stops, as kin.to_raw does."""
+    if not np.isfinite(deg5).all():
+        raise ValueError("a joint angle that is not a number: the point is out of reach")
     mid = np.array([kin.MID[j] for j in kin.ARM])
     lo = np.array([kin.CALIB[j]["range_min"] + kin.STOP_MARGIN for j in kin.ARM[:4]] + [0])
     hi = np.array([kin.CALIB[j]["range_max"] - kin.STOP_MARGIN for j in kin.ARM[:4]] + [4095])

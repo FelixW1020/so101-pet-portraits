@@ -16,11 +16,15 @@ Safety, in the order it acts:
   1. draw.plan refuses a stroke before anything moves (reach, speed, floor).
   2. Rig.send, the only place that writes joint goals, works out where the rounded goals put the pen and
      refuses any below the floor: 6 mm under the last first touch on paper, 2 cm above it in air mode. For a
-     brush the floor is 2 mm under its deepest press (5 mm for a 3 mm press; draw.brush_floor says why).
+     brush the floor is 2 mm under its deepest press (5 mm for a 3 mm press; draw.brush_floor says why). It also
+     refuses a goal more than MAX_STEP from the last one that reached the motors. After a pause in the loop the
+     stroke goes on at its own pace; it does not hurry to catch up.
   3. While moving: a joint more than BEHIND off its goal (looked at 10 times a second), or a jump in load
-     (25 times a second on the way down, 10 while drawing), stops it.
+     (25 times a second on the way down, 10 while drawing), stops it. On paper, so does a tip that the encoders
+     see HIGH above its plan. A position that does not fit the last ones is read twice more first (checked_arm).
   4. A brush that the encoders see below that floor stops the stroke too.
-  5. After any stop, and after Ctrl+C, the pen is lifted 2 cm straight up and the arm holds.
+  5. After any stop, any error and after Ctrl+C, the pen is lifted 2 cm straight up and the arm holds. The lift
+     needs no readings, and a second Ctrl+C does not cut it short. Not with hands at the jaws (NO_LIFT).
 Not caught: a light push. On 21 Dec 4 mm of pressing did not show in the loads. The floor is what protects.
 
 Brush strokes are steered (Rig.follow with `tr`): 25 times a second the encoders say where the tip really is,
@@ -32,8 +36,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import signal
 import sys
 import time
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -54,6 +60,11 @@ FIRST_FLOOR = 1.0       # cm past the expected touch that the very first point m
 HOLD = 5.0              # brush: the nudge grows by this many times the error per second
 HOLD_DEG = 3.0          # deg, the most it may move a joint's goal
 HOLD_DOWN = 0.15        # cm, the most it may lower a goal: with 0.5 mm of rounding this stays above the floor
+MAX_STEP = 34           # motor units (3 deg) between two goals: travel needs 10, the steering up to 25 more
+JUMP = 17               # motor units (1.5 deg) a joint may move between two readings beyond what its goal did
+HIGH = {"down": 0.8, "draw": 1.2}      # cm the encoders may see the tip above its plan. A loose elbow alone gives 0.8 in a line
+LATE = 0.04             # s the loop may fall behind and still catch up; more than that shifts the rest of the path
+NO_LIFT = ("grip", "release", "park")      # a stop here only holds: hands at the jaws, or the arm folded
 TRAIL = 4               # ticks (80 ms) by which the arm trails its goals
 SPARE = 2.5             # s added to the longest way between two strokes, for the photo
 SCRAP_GAP = 30.0        # s from the last priming stroke to the first stroke of a sheet, if the person is quick
@@ -79,7 +90,22 @@ def load_stop(phase, loads, base):
 def gd_arm():
     spec = importlib.util.spec_from_file_location("gd_arm", HERE.parents[1] / "geometry_dash" / "arm.py")
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    m.Arm = checked_arm(m.Arm)
     return m
+
+
+def checked_arm(Arm):
+    """That project's Arm, but a position is believed only if it fits the goals or comes twice out of three times.
+    Its own moves (unfolding, folding, the jaws) copy a reading into the goals when a joint seems stuck, so one
+    wrong reading would throw the arm."""
+    class Checked(Arm):
+        def raw(self, suspicious=False):
+            r = super().raw()
+            if not suspicious and self.goal and all(abs(r[j] - self.goal[j]) <= BEHIND for j in ARM):
+                return r
+            more = [r, super().raw(), super().raw()]
+            return {j: sorted(x[j] for x in more)[1] for j in r}
+    return Checked
 
 
 class Rig:
@@ -95,8 +121,8 @@ class Rig:
     def goal5(self):
         return np.array([self.arm.goal[j] for j in ARM])
 
-    def now5(self):
-        r = self.arm.raw()
+    def now5(self, suspicious=False):
+        r = self.arm.raw(suspicious)
         return np.array([r[j] for j in ARM])
 
     def height(self, raw5):
@@ -127,22 +153,49 @@ class Rig:
         return [int(l[j]) for j in ARM[1:4]]
 
     # -- the only writer of joint goals
-    def send(self, raw5, floor):
+    def send(self, raw5, floor, tries=0):
+        """-> did it reach the motors? A lost packet is fine, the next one catches up: arm.goal stays the last goal
+        that was really sent, so after many lost ones the next is a big step and refused."""
+        old = self.goal5()
         h = self.height(raw5)
-        if h < floor - 1e-6 and h < self.height(self.goal5()) - 1e-6:       # moving up from below is allowed
+        if h < floor - 1e-6 and h < self.height(old) - 1e-6:       # moving up from below is allowed
             raise Stop(f"a goal {h:.2f} cm from the paper is below the floor ({floor:.2f} cm): not sent")
-        self.arm.goal.update({j: int(v) for j, v in zip(ARM, raw5)})
+        step = np.abs(np.asarray(raw5) - old)
+        if step.max() > MAX_STEP:
+            raise Stop(f"a goal {step.max() / geom.kin.K:.0f} deg away on {ARM[int(step.argmax())]} in one step: not sent")
+        goal = {**self.arm.goal, **{j: int(v) for j, v in zip(ARM, raw5)}}
         try:
-            self.arm.bus.sync_write("Goal_Position", self.arm.goal, normalize=False)
-        except Exception:  # noqa: BLE001  one dropped packet is fine; the next one catches up
-            pass
+            self.arm.bus.sync_write("Goal_Position", goal, normalize=False, num_retry=tries)
+        except Exception:  # noqa: BLE001
+            return False
+        self.arm.goal = goal
+        return True
+
+    def back_off(self, j, now):
+        """Stop pushing with joint `j`: aim it at where it is. Not if that brings the tip lower near the paper."""
+        g = self.goal5(); h = self.height(g)
+        g[j] = now[j]
+        if self.height(g) < min(h, 1.0) - 1e-6:
+            return
+        goal = {**self.arm.goal, ARM[j]: int(now[j])}
+        self.arm.bus.sync_write("Goal_Position", goal, normalize=False, num_retry=3)
+        self.arm.goal = goal
 
     def follow(self, raw, phase, floor, watch=True, tr=None):
         """Send goals at draw.RATE. Stops with Stop. tr: the stroke these goals belong to (for the log, and to
         steer a brush)."""
-        t0, base, hits, low, last = self.clock.perf_counter(), None, 0, 0, None
+        t0, base, hits, low, high, last, seen = self.clock.perf_counter(), None, 0, 0, 0, None, None
+        self.slipped = 0.0      # s of pauses the path was shifted by
         steer = tr is not None and tr.aim is not None and self.hold and bool(self.s.paper_measured)
         add, fade = np.zeros(4), 1.0
+
+        def pace(k):
+            """After a long pause go on from here at the planned speed."""
+            nonlocal t0
+            late = self.clock.perf_counter() - t0 - (k + 1) / draw.RATE
+            self.worst_late = max(self.worst_late, late)
+            if late > LATE:
+                t0 += late; self.slipped += late
         for k, g in enumerate(raw):
             if steer and add.any() and phase[k] != "in":
                 fade = max(0.0, fade - 1 / draw.RATE) if phase[k] == "out" else 1.0       # let go of it over 1 s
@@ -151,8 +204,11 @@ class Rig:
             fine = tr is not None and phase[k] not in ("in", "out")
             if k % 2 == 0 if fine else k % 5 == 4:
                 now = self.now5()
+                if seen is not None and np.abs((now - seen[0]) - (g - seen[1]))[:4].max() > JUMP:
+                    now = self.now5(suspicious=True)
+                seen = now, np.array(g)
+                pace(k)
                 t = self.clock.perf_counter() - t0
-                self.worst_late = max(self.worst_late, t - (k + 1) / draw.RATE)
                 self.rows.append((round(t, 3), str(phase[k]), (tr.deg[k] if tr is not None else geom.unraw(raw[k])).round(3).tolist(),
                                   geom.unraw(g).round(3).tolist(), geom.unraw(now).round(3).tolist(), last))
                 if steer and phase[k] in ("across", "down", "draw") and k >= TRAIL and not np.isnan(tr.aim[k - TRAIL, 0]):
@@ -166,11 +222,15 @@ class Rig:
                     low = low + 1 if h < floor else 0
                     if low >= 2:
                         raise Stop(f"the encoders see the brush {-h * 10:.1f} mm under first touch, below the floor ({-floor * 10:.1f} mm)")
+                if fine and tr.mode == "paper" and self.s.paper_measured and phase[k] in ("down", "draw") and k >= TRAIL:
+                    over = self.seen(now)[0] - self.height(raw[k - TRAIL])
+                    high = high + 1 if over > HIGH[str(phase[k])] else 0
+                    if high >= 2:
+                        raise Stop(f"the tip is {over * 10:.0f} mm higher than it should be ({phase[k]}): something under it?")
                 off = now - g
                 if np.abs(off[:4]).max() > BEHIND:
                     j = int(np.abs(off[:4]).argmax())
-                    self.arm.goal[ARM[j]] = int(now[j])            # stop pushing with that joint
-                    self.arm.bus.sync_write("Goal_Position", self.arm.goal, normalize=False, num_retry=3)
+                    self.back_off(j, now)
                     raise Stop(f"{ARM[j]} is {off[j] / geom.kin.K:+.0f} deg off its goal ({phase[k]}): something in the way?")
             if watch and (phase[k] == "down" and k % 2 or phase[k] in ("draw", "touch") and k % 5 == 4):
                 l = last = self.loads()                            # 25 times a second on the way down
@@ -180,20 +240,36 @@ class Rig:
                 hits = hits + 1 if why else 0
                 if hits >= 2:
                     raise Stop(why)
+            pace(k)
             self.clock.sleep(max(0.0, t0 + (k + 1) / draw.RATE - self.clock.perf_counter()))
 
     def up(self, cm=2.0):
-        """Straight up from the present goal, no questions asked (used after a stop)."""
+        """Straight up from the last goal that was sent. Asks for no readings, because it is used after a stop and
+        the readings may be what failed. -> did the last goal reach the motors?"""
+        P = self.s.pen if self.pen else (0, 0, 0)
         q = geom.unraw(self.goal5())
-        tip, tilt = geom.pen_tip(q[None], self.s.pen if self.pen else (0, 0, 0))
+        tip, tilt = geom.pen_tip(q[None], P)
         n = int(0.8 * draw.RATE)
         z = draw.ease(n)[1:, None] * [0, 0, cm]
         for lean in (0.0, self.s.lean, 2 * self.s.lean):
-            path, m = geom.solve(tip + z, tilt[0] - lean * z[:, 2], self.s.pen if self.pen else (0, 0, 0))
+            path, m = geom.solve(tip + z, tilt[0] - lean * z[:, 2], P)
             if (m > 0).all() and np.abs(path[0] - q)[:4].max() < 3:
-                self.follow(geom.raw(path), ["lift"] * n, -99, watch=False)
-                return True
+                raw = list(geom.raw(path))
+                for g in raw + [raw[-1]] * draw.RATE:              # up to a second more if the line is dead
+                    sent = self.send(g, -99, tries=2)
+                    if sent and g is raw[-1]:
+                        break
+                    self.clock.sleep(1 / draw.RATE)
+                return sent
         return False
+
+    def arrived(self):
+        """Is the arm where its goals are? None = it does not answer."""
+        try:
+            self.clock.sleep(0.3)
+            return bool(np.abs(self.now5() - self.goal5())[:4].max() <= BEHIND)
+        except Exception:  # noqa: BLE001
+            return None
 
     def goto(self, q, label, clear=1.0):
         """Joint move to `q` (deg), by way of the photo pose if the direct path comes too low."""
@@ -230,7 +306,7 @@ class Rig:
         touches. The floor is 10 mm under where the ruler says the paper is (counting how far the arm hangs
         low), then 6 mm under the last touch."""
         s, got, side, brush = self.s, [], [], self.s.soft > 0
-        s.paper_z, s.paper_m, s.paper_measured, s.trim = [0.0] * 3, [0.0] * 3, "", Setup().trim
+        s.forget_paper(); s.save()
         guess = None
         for n, xy in enumerate(points, 1):
             xy = np.array(xy)
@@ -298,8 +374,8 @@ class Rig:
         Returns (what shot() gave, seconds since the last stroke or None)."""
         if np.abs(geom.raw(tr.deg[:1])[0] - self.goal5()).max() > 3:
             self.goto(tr.deg[0], "to the photo pose")
-        if tr.mode == "paper" and not self.s.paper_measured:
-            raise Stop("the paper's height was never measured: rig.py touch")
+        if tr.mode == "paper" and not (self.s.paper_measured and self.s.paper_measured[:16] >= self.s.pen_measured):
+            raise Stop("the paper's height was not measured with this pen: rig.py touch")
         if tr.mode == "paper" and (tr.aim is not None) != (self.s.soft > 0):
             raise Stop("a brush stroke needs a brush in the jaws, a marker stroke a marker (setup.json: soft)")
         names = list(tr.phase)
@@ -308,23 +384,45 @@ class Rig:
             self.clock.sleep(max(0.0, self.lifted + gap - lead - self.clock.perf_counter()))
         t0, before, self.rows, self.worst_late = self.clock.perf_counter(), self.lifted, [], 0.0
         self.follow(tr.raw, tr.phase, tr.floor, tr=tr)
-        self.lifted = t0 + end
+        self.lifted = t0 + end + self.slipped
         self.clock.sleep(0.3)
         return shot() if shot else None, None if before is None else t0 + lead - before
 
 
-def guarded(rig, job):
-    """Run job(); whatever goes wrong, get the pen off the paper and keep holding."""
+def guarded(rig, job, lift=True):
+    """Run job(); whatever goes wrong, get the pen off the paper and keep holding. Ctrl+C counts once: pressing it
+    again does not cut the lift short. lift=False: only hold (hands at the jaws, or the arm half folded)."""
+    stopping = []
+
+    def ctrl_c(*_):
+        if not stopping:
+            stopping.append(1)
+            raise KeyboardInterrupt
+    old = signal.signal(signal.SIGINT, ctrl_c)
     try:
-        return job()
-    except (Stop, RuntimeError, KeyboardInterrupt, draw.Refused) as e:
-        print(f"\nSTOPPED: {str(e) or 'Ctrl+C'}")
         try:
-            ok = rig.up(2.0)
-        except Exception as e2:  # noqa: BLE001
-            ok = False; print(f"(lifting failed: {e2})")
-        print("Pen lifted 2 cm. " if ok else "THE PEN MAY STILL BE ON THE PAPER. ", "The arm is HOLDING. Clear the way before the next command.")
-        return "stopped"
+            return job()
+        except BaseException as e:  # noqa: BLE001  a lost connection or a bug must not leave the pen on the paper
+            stopping.append(1)
+            if isinstance(e, SystemExit) and not lift:       # parking says itself what went wrong, and has let go
+                raise
+            known = isinstance(e, (Stop, RuntimeError, OSError, KeyboardInterrupt, draw.Refused))
+            print(f"\nSTOPPED: {str(e) or 'Ctrl+C'}" if known else f"\nSTOPPED by an error in the program: {type(e).__name__}: {e}")
+            if lift:
+                try:
+                    sent = rig.up(2.0)
+                except Exception as e2:  # noqa: BLE001
+                    sent = False; print(f"(lifting failed: {e2})")
+                there = rig.arrived()
+                print("Pen lifted 2 cm. " if sent and there else "THE PEN MAY STILL BE ON THE PAPER" + (" (the arm does not answer). " if there is None else ". "), end="")
+            print("The arm is HOLDING" + ("" if lift else " where it stopped") + ". Clear the way before the next command.")
+            if not known:
+                traceback.print_exception(e)
+            if isinstance(e, SystemExit):
+                raise
+            return "stopped"
+    finally:
+        signal.signal(signal.SIGINT, old)
 
 
 def connect(s, look_only=False):
@@ -450,8 +548,8 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
         sys.exit("Needs --i-may-move-the-arm.")
     if not s.pen_measured:
         sys.exit("The pen was never measured: `page.py --pen CM --save` first (cm from the closed fingertips to the writing tip).")
-    if a.mode == "paper" and not s.paper_measured:
-        sys.exit("The paper's height was never measured: `rig.py touch` first.")
+    if a.mode == "paper" and not (s.paper_measured and s.paper_measured[:16] >= s.pen_measured):
+        sys.exit("The paper's height was not measured with this pen: `rig.py touch` first.")
     if a.mode == "paper" and (trajs[0].aim is not None) != (s.soft > 0):
         sys.exit("These are brush strokes, and setup.json says a marker is in the jaws (`page.py --soft CM --save`)." if s.soft == 0
                  else "These are marker strokes, and setup.json says a brush is in the jaws (`page.py --soft 0 --save`).")
@@ -499,8 +597,11 @@ def main():
             rig.goto(np.r_[geom.kin.solve(f, l, h, p), geom.ROLL], "to the handoff pose")
             print("Level, facing the camera. `grip` when the marker is in, `release` to let it go.")
         elif a.cmd == "grip":
+            s.forget_paper(); s.pen_measured = ""; s.save()        # whatever is held now sticks out differently
             print("Jaws met the marker at %d, holding at %d." % rig.arm.grip_until_contact(30))
+            print("Its length and the paper's height count as unknown now: `page.py --pen CM --save`, then `rig.py touch`.")
         elif a.cmd == "release":
+            s.forget_paper(); s.pen_measured = ""; s.save()
             rig.arm.gripper_to(round(lo + m.GRIP_OPEN * (hi - lo))); print("Jaws open.")
         elif a.cmd == "photo-pose":
             rig.goto(draw.photo_pose(s), "to the photo pose")
@@ -514,7 +615,7 @@ def main():
                 raise Stop("take the marker out first: `handoff`, `release`")
             rig.arm.park()
     try:
-        guarded(rig, job)
+        guarded(rig, job, lift=a.cmd not in NO_LIFT)
     finally:
         rig.arm.bus.disconnect(disable_torque=False)
 

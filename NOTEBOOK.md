@@ -178,8 +178,12 @@ for something the brush does: a brush without memory scored 0.40 and 0.52, a wro
   earlier was for an arm with no height errors and does not carry over. `gate.py` must not be used to decide.
 
 **Direct test of memory (`memory_test.py`), being checked.** The same stroke after a light and after a heavy one,
-twice, in opposite orders. The arm's repeatable errors cancel and no formula is needed. First 3 made-up sessions
-per brush: memory never noticed (p 0.28-0.88). 20 sessions per brush are running.
+twice, in opposite orders. The arm's repeatable errors cancel and no formula is needed. 20 made-up sessions per
+brush: *failed.* Says "remembers" for 0 of 20 brushes without memory (good) and 1 of 20 with it (useless). The same
+stroke painted again differs by 0.40 mm of ink width; the memory only makes 0.28 mm, where chance alone makes 0.20.
+
+**Review of the arm code by the second session:** 5 faults to fix before anything moves, 6 smaller. All fixed or
+answered and in `check.py faults`; list in docs/notes_arm.md. Worst: one wrong sensor reading threw the arm.
 
 **Checks of mine that proved nothing:** `check.py --rig` and `--brush` do not exist, and the script ignored them and
 exited with success. Unknown options now fail. The right ones: 18 of 18 and 8 of 8 pass.

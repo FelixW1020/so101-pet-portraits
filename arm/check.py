@@ -4,6 +4,7 @@
     $PY check.py random               # 2000 of sim.random_strokes
     $PY check.py servo                # where the pen would really go, with this arm's measured lag and play
     $PY check.py rig                  # the code that drives the arm, against a pretend arm (stops included)
+    $PY check.py faults               # the same when readings, the connection, the loop or the person go wrong
     $PY check.py brush                # brush strokes on paper: planned height, floor, taper, the session's 96 strokes
     $PY check.py log out/RUN          # a real run: pressure and place as the encoders saw them, against the plan
     $PY check.py height [sheets]      # sheets of the brush session on the pretend arm: how well the pressure is kept
@@ -136,6 +137,7 @@ class PretendBus:
         self.goal = {j: int(v) for j, v in zip(geom.kin.ARM, start)} | {"gripper": 1320}
         self.x = geom.unraw(start)[:4].astype(float); self.y = self.x.copy()
         self.box = None          # (page x0, y0, x1, y1, height cm): something in the way
+        self.hard = False        # True: the pen stops at the paper or box instead of pressing in
         self.stuck, self.writes, self.touching, self.deepest = None, [], False, 9.0
         clock.tick = self.step
 
@@ -152,10 +154,16 @@ class PretendBus:
             y = np.where(self.moving, np.clip(self.y, self.x - self.play, self.x + self.play), self.y)
             if self.stuck is not None:
                 y[self.stuck] = self.y[self.stuck]
+            if self.hard:
+                for _ in range(200):
+                    t = self.tip(y)
+                    if t[2] >= self.ground(t):
+                        break
+                    y = y - [0, 0.05, 0, 0]
             self.y = y
 
-    def tip(self):
-        q = np.r_[self.y + self.sagdeg, geom.ROLL]
+    def tip(self, y=None):
+        q = np.r_[(self.y if y is None else y) + self.sagdeg, geom.ROLL]
         return geom.pen_tip(q[None], self.pen)[0][0]
 
     def ground(self, tip):
@@ -175,6 +183,8 @@ class PretendBus:
         if what == "Present_Position":
             return {j: int(v) for j, v in zip(geom.kin.ARM, geom.raw(q))} | {"gripper": 1320}
         if what == "Present_Load":     # 3 % a millimetre beyond the first 5 mm: 4 mm did not show on 21 Dec
+            if self.hard:                # how far the motors would go on without the obstacle
+                t = self.tip(self.x); deep = self.ground(t) - t[2]
             l = 300 * max(deep - 0.5, 0)
             return {j: int(v) for j, v in zip(geom.kin.ARM, (0, 50 - l, 40 + l, 10, 0))} | {"gripper": 90}
         if what == "Present_Temperature":
@@ -196,12 +206,12 @@ def pretend():
     m = R.gd_arm()
 
     def fresh(soft=0.0, **kw):
-        s = Setup(fwd=REAL.fwd, tilt=REAL.tilt, lean=REAL.lean, pen=list(REAL.pen), pen_measured="pretend", soft=soft, deep=REAL.deep)
+        s = Setup(fwd=REAL.fwd, tilt=REAL.tilt, lean=REAL.lean, pen=list(REAL.pen), pen_measured="2026-01-01 00:00", soft=soft, deep=REAL.deep)
         clock = Clock()
         arm = m.Arm.__new__(m.Arm)
         arm.bus = PretendBus(clock, s, geom.raw(draw.photo_pose(s)[None])[0], **kw); arm.goal = dict(arm.bus.goal)
         m.time = clock; clock.time = time.time; clock.strftime = time.strftime
-        r = R.Rig(arm, s, clock); r.arm.start()
+        r = R.Rig(arm, s, clock); r.arm.start(); r.m = m
         return r, arm.bus
 
     def person(bus):
@@ -317,6 +327,181 @@ def rig_check():
         miss = b.tip()[:2] - r.s.to_table(np.array(CROSSES[name]) / 120 + 0.5)
         ok(f"point {name}", np.abs(miss).max() < 0.3, f"tip {np.abs(miss).max() * 10:.1f} mm off, {(b.tip()[2] - b.ground(b.tip())) * 10:.0f} mm above the paper")
         r.up(1.5)
+
+
+def fault_check():
+    """Every fault the second session found on 23 Dec, and some more. `main` runs the real commands."""
+    import contextlib
+    import io
+    import os
+    import signal
+    import page
+    R, REAL, fresh, person = pretend()
+    ok = lambda name, good, more="": print(f"  {'pass' if good else 'FAIL'}  {name}  {more}")
+    line = draw.line((.2, .3), (.8, .7))[:, :2]
+    mm = lambda r, b: (b.tip()[2] - b.ground(b.tip())) * 10
+
+    def quiet(f):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            res = f()
+        return res, " ".join(out.getvalue().split())
+
+    def ready(soft=0.0, **kw):
+        r, b = fresh(soft=soft, **kw); r.touch(person(b), say=lambda *a: None); r.goto(draw.photo_pose(r.s), "back"); b.deepest = 9
+        return r, b
+
+    def run(r, b, tr, broken=None, frac=0.5, phase="draw"):
+        """Draw `tr`; `broken(what, value, seconds since the fault began)` alters each reading from then on."""
+        k = np.where(tr.phase == phase)[0]; at = r.clock.t + k[int(len(k) * frac)] / draw.RATE; real = b.sync_read; n0 = len(b.writes)
+
+        def read(what, *a, **kw):
+            x = real(what, *a, **kw); t = r.clock.t - at
+            return broken(what, x, t) if broken and t > 0 else x
+        b.sync_read = read
+        try:
+            res, out = quiet(lambda: R.guarded(r, lambda: r.stroke(tr)))
+        finally:
+            b.sync_read = real
+        w = b.writes[n0:]; g = np.array([[x[1][j] for j in geom.kin.ARM] for x in w]); t = np.array([x[0] for x in w])
+        r.clock.sleep(1.0)
+        return res, out, np.abs(np.diff(g, axis=0)).max() / geom.kin.K, min(r.height(x) for x in g) * 10, t, g
+
+    # 1. wrong positions
+    r, b = ready(); base = run(r, b, draw.plan(line, r.s)); worst, low, res = 0, 9, []
+    for j in range(4):
+        for deg in (15, 45, -45):
+            r, b = ready(); done = []
+
+            def once(what, x, t):
+                if what == "Present_Position" and not done:
+                    done.append(1); x[geom.kin.ARM[j]] += int(deg * geom.kin.K)
+                return x
+            x = run(r, b, draw.plan(line, r.s), once); res.append(x[0]); worst, low = max(worst, x[2]), min(low, x[3])
+    ok("one wrong position, 12 kinds", all(v != "stopped" for v in res) and worst < 3 and low >= base[3] - 0.1, f"carried on; largest goal step {worst:.1f} deg (without fault {base[2]:.1f}), lowest goal {low:.1f} mm ({base[3]:.1f})")
+    ends, low = [], 9
+    for j in range(4):
+        for deg in (15, -15, 45):
+            r, b = ready()
+
+            def always(what, x, t):
+                if what == "Present_Position":
+                    x[geom.kin.ARM[j]] += int(deg * geom.kin.K)
+                return x
+            x = run(r, b, draw.plan(line, r.s), always); ends.append((x[0], mm(r, b))); low = min(low, x[3])
+    ok("a position that stays wrong, 12 kinds", all(e[0] == "stopped" and e[1] > 5 for e in ends) and low >= -draw.FLOOR * 10, f"stopped; pen {min(e[1] for e in ends):.0f} to {max(e[1] for e in ends):.0f} mm up, lowest goal {low:.1f} mm")
+    r, b = ready(1.5, play=GUESSES["elbow 1"], stick=1.3); one = draw.plan(draw.prime()[0], r.s); ref = run(r, b, one)[5]; far = 0
+    tips = lambda g: geom.pen_tip(np.c_[geom.unraw(g)[:, :4], np.full(len(g), geom.ROLL)], r.s.pen)[0]
+    for j in range(4):
+        for deg in (3, -6, 9):
+            r, b = ready(1.5, play=GUESSES["elbow 1"], stick=1.3); done = []
+
+            def small(what, x, t):
+                if what == "Present_Position" and not done:
+                    done.append(1); x[geom.kin.ARM[j]] += int(deg * geom.kin.K)
+                return x
+            g = run(r, b, one, small)[5]; n = min(len(g), len(ref)); far = max(far, np.linalg.norm(tips(g[:n]) - tips(ref[:n]), axis=1).max() * 10)
+    ok("one slightly wrong position while brushing, 12 kinds", far < 1.0, f"moves the brush's goal by at most {far:.1f} mm")
+
+    # 2. the connection
+    for soft, name in ((0.0, "marker"), (1.5, "brush")):
+        r, b = ready(soft); tr = draw.plan(draw.prime()[0] if soft else line, r.s)
+
+        def lost(what, x, t):
+            if t < 0.3:
+                raise ConnectionError("Failed to sync read")
+            return x
+        x = run(r, b, tr, lost); ok(f"no answer for 0.3 s, {name}", x[0] == "stopped" and mm(r, b) > 10 and "Pen lifted" in x[1], f"pen {mm(r, b):.0f} mm up")
+    r, b = ready(); tr = draw.plan(line, r.s); write = b.sync_write
+
+    def dead(what, x, t):
+        def nothing(*a, **k):
+            raise ConnectionError("no port")
+        b.sync_write = nothing
+        raise ConnectionError("no port")
+    x = run(r, b, tr, dead); b.sync_write = write
+    ok("connection gone for good", x[0] == "stopped" and "MAY STILL BE ON THE PAPER" in x[1], "says so: " + x[1][-110:])
+
+    # 3. Ctrl+C twice, as real signals; an error in the program
+    r, b = ready(); tr = draw.plan(line, r.s); hook, send, first = r.hook, r.send, []
+
+    def press(phase, l, base):
+        if phase == "draw":
+            first.append(r.clock.t); os.kill(os.getpid(), signal.SIGINT)
+
+    def again(g, f, tries=0):
+        if first and r.clock.t - first[0] > 0.15 and len(first) < 4:
+            first.append(0); os.kill(os.getpid(), signal.SIGINT)
+        return send(g, f, tries)
+    r.hook, r.send = press, again; x = run(r, b, tr)
+    ok("Ctrl+C four times", x[0] == "stopped" and len(first) == 4 and mm(r, b) > 10, f"pen {mm(r, b):.0f} mm up")
+    r, b = ready(); r.hook = lambda *a: 1 / 0 if a[0] == "draw" else None; x = run(r, b, draw.plan(line, r.s))
+    ok("an error in the program", x[0] == "stopped" and "ZeroDivisionError" in x[1] and mm(r, b) > 10, f"pen {mm(r, b):.0f} mm up, and the error is shown")
+
+    # 4. the loop stalls: no hurrying afterwards
+    fast = []
+    for ph, sec in (("draw", 0.5), ("draw", 2.0), ("down", 1.0), ("in", 1.0), ("out", 1.0)):
+        r, b = ready(); done = []
+
+        def stall(what, x, t):
+            if not done:
+                done.append(1); r.clock.sleep(sec)
+            r.clock.t += 0.002
+            return x
+        x = run(r, b, draw.plan(line, r.s), stall, 0.3, ph); t, g = x[4], x[5]
+        v = [np.abs(g[k + 5] - g[k]).max() / geom.kin.K / max(t[k + 5] - t[k], 0.1) for k in range(len(g) - 5)]
+        fast.append((x[0] != "stopped", max(v)))
+    ok("the loop stalls 0.5 to 2 s", all(a for a, _ in fast) and max(v for _, v in fast) < draw.TRAVEL_DEG_S * 1.1, f"goes on at up to {max(v for _, v in fast):.0f} deg/s (limit {draw.TRAVEL_DEG_S:.0f})")
+    r, b = ready(); n0 = len(b.writes)
+    try:
+        r.send(r.goal5() + [600, 0, 0, 0, 0], -draw.FLOOR); far = True
+    except R.Stop:
+        far = False
+    ok("a goal 53 deg away in one step", not far and len(b.writes) == n0, "refused")
+
+    # 5. something hard on the page
+    push = []
+    for box, tr_of in ((2.0, line), (1.0, line)):
+        r, b = ready(); tr = draw.plan(tr_of, r.s); b.box = (0, 0, 1, 1, box); b.hard = True; deep, tick = [0], b.step
+
+        def step(dt):
+            tick(dt); g = geom.pen_tip(np.r_[b.x + b.sagdeg, geom.ROLL][None], b.pen)[0][0]; deep[0] = max(deep[0], box - g[2])
+        r.clock.tick = step
+        x = run(r, b, tr); push.append((x[0], deep[0] * 10, x[1][:75]))
+    ok("a hard thing 20 or 10 mm high under the pen", all(p[0] == "stopped" and p[1] < 14 for p in push), "; ".join(f"motors aimed {p[1]:.0f} mm into it, {p[2]}" for p in push))
+
+    # 6. the commands themselves
+    def main(r, *argv, inputs=()):
+        import builtins
+        said, real = list(inputs), (R.connect, builtins.input, sys.argv)
+        r.s.save(); R.connect = lambda s, look_only=False: (setattr(r, "s", s), (r.m, r))[1]; builtins.input = lambda *_: said.pop(0); sys.argv = ["rig.py", *argv, "--i-may-move-the-arm"]
+        r.arm.bus.disconnect = lambda **k: None; n0 = len(r.arm.bus.writes)
+        try:
+            _, out = quiet(R.main)
+        finally:
+            R.connect, builtins.input, sys.argv = real
+        return out, [[w[1][j] for j in geom.kin.ARM] for w in r.arm.bus.writes[n0:]]
+    r, b = ready(); grip = type(r.arm).grip_until_contact
+    type(r.arm).grip_until_contact = lambda self, n: (1300, 1270)
+    main(r, "grip"); s = Setup(**json.loads(page.SETUP.read_text()))
+    ok("grip forgets the pen's length and the paper's height, on disk", s.pen_measured == "" and s.paper_measured == "" and s.paper_z == [0.0] * 3)
+    r.goto(draw.photo_pose(r.s), "back"); res, out = quiet(lambda: R.guarded(r, lambda: r.stroke(draw.plan(line, r.s))))
+    ok("no stroke on paper after a new grip", res == "stopped" and "not measured" in out)
+
+    def nothing(self, n):
+        raise RuntimeError("the jaws closed all the way without meeting anything")
+    type(r.arm).grip_until_contact = nothing
+    r, b = ready(); out, w = main(r, "grip"); type(r.arm).grip_until_contact = grip
+    ok("a failed grip does not move the arm", "STOPPED" in out and not w, f"{len(w)} goals written")
+    r, b = ready(); out, w = main(r, "park", inputs=["no"]); ok("park answered with no does not move the arm", "STOPPED" in out and not w)
+    r, b = ready(); hits = []
+
+    def folding(self):
+        b.sync_write("Goal_Position", dict(self.goal)); hits.append(len(b.writes)); os.kill(os.getpid(), signal.SIGINT)
+    park = type(r.arm).park; type(r.arm).park = folding; out, w = main(r, "park", inputs=["yes"]); type(r.arm).park = park
+    ok("Ctrl+C while folding: holds, sends nothing more", "STOPPED" in out and len(w) == 1 and "lifted" not in out)
+    r, b = ready(); r.s.save(); quiet(lambda: R.guarded(r, lambda: r.touch(lambda _: "q"))); s = Setup(**json.loads(page.SETUP.read_text()))
+    ok("a touch that is broken off voids the old heights on disk", s.paper_measured == "")
 
 
 def brush_check(n=600):
@@ -454,6 +639,8 @@ if __name__ == "__main__":
         servo_check()
     elif what == "rig":
         rig_check()
+    elif what == "faults":
+        fault_check()
     elif what == "brush":
         brush_check()
     elif what == "log":
@@ -461,4 +648,4 @@ if __name__ == "__main__":
     elif what == "height":
         height_check(int(sys.argv[2]) if len(sys.argv) > 2 else 2)
     else:
-        sys.exit(f"no check called {what!r}: sketch, random, servo, rig, brush, log, height")
+        sys.exit(f"no check called {what!r}: sketch, random, servo, rig, faults, brush, log, height")

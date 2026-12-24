@@ -4,7 +4,9 @@ Part 1: marker (circle, square, 25 scribbles; about 45 min with setting up). Par
 
 Left and right are the ARM'S: stand behind the arm, looking the way it looks. The camera sees them swapped.
 `GO` below stands for `--i-may-move-the-arm`. It is only typed after Felix says yes to moving.
-Ctrl+C stops at any time: the pen lifts 2 cm and the arm holds. Last resort: unplug the 12 V supply, and catch the arm.
+Ctrl+C stops at any time: the pen lifts 2 cm and the arm holds. Pressing it again does not cut the lift short. During `grip`, `release` and `park` it only holds, without lifting.
+Last resort: unplug the 12 V supply, and catch the arm. **Way back after that:** take the pen out of the jaws, fold the arm by hand the way `park` leaves it (upper arm back, forearm on top, wrist down), plug the supply in, stand clear, then `handoff`. The pen's length and the paper's height must be measured again.
+"THE PEN MAY STILL BE ON THE PAPER" means what it says: look. If it is, hold the arm with one hand, unplug the supply, lift the pen away, and go on as above.
 
 ## Part 1: marker
 
@@ -17,7 +19,7 @@ Ctrl+C stops at any time: the pen lifts 2 cm and the arm holds. Last resort: unp
 | # | Command | The arm does | You do by hand |
 |---|---|---|---|
 | 1 | `$PY rig.py handoff GO`, then `$PY rig.py release GO` | Unfolds, holds the jaws level, 16 cm up, pointing at the camera; opens them | Stand clear until it stops. Lay the marker (cap on) along the jaws, writing end towards the camera |
-| 2 | `$PY rig.py grip GO` | Closes until it meets the marker | Hold the marker while it closes. Tape round jaws and marker, plus a ring of tape on the marker just in front of the jaws, so pressing cannot push it back |
+| 2 | `$PY rig.py grip GO` | Closes until it meets the marker. From here the old length and paper height count as unknown, and drawing on paper is refused until steps 3 and 7 are done | Hold the marker while it closes. Tape round jaws and marker, plus a ring of tape on the marker just in front of the jaws, so pressing cannot push it back |
 | 3 | `$PY page.py --search --pen 8.7 --save` | Nothing | Cap off. Measure from the end of the closed fingertips to the writing tip and type that number in place of 8.7. If you can, mount it 6 cm out: the pen then stands more upright |
 | 4 | `$PY rig.py photo-pose GO` | Lifts the marker up, clear of the page | Lay a sheet down, the edge marked TOP nearest the arm, at the distance step 3 printed |
 | 5 | `$PY rig.py point P1 GO`, then `P2` | Holds the tip 1 cm above where a cross belongs: P1 on the arm's right, P2 on its left | Slide the sheet until the cross is under the tip. Do P1, P2, then P1 again. Tape the sheet flat on all four sides. Tape the cardboard strips against two edges, so the next sheet lands in the same place |
@@ -26,7 +28,7 @@ Ctrl+C stops at any time: the pen lifts 2 cm and the arm holds. Last resort: unp
 | 8 | `$PY draw.py air circle GO --no-photo` | Draws a circle 3 cm above the paper, about 40 s | Watch: smooth, and nothing in the way? If not, stop here |
 | 9 | `$PY draw.py paper circle GO --first 1` | One quarter arc on the spare sheet, then a photo | Look: ink all along it? No ink: add `--press 0.3` (at most 0.5) from now on. Fat, wet or bent tip: `--press 0.1` |
 | 10 | `$PY draw.py paper session/marker.npy GO` | Asks for a clean sheet and draws circle and square (8 strokes, about 2 min); asks for the next one and draws 25 scribbles (about 4 min). A photo after each stroke; it prints the hottest motor and stops at 62 C | Change the sheet when asked, against the strips, taped flat, then Enter. Keep hands out of the picture. Cap the marker if you pause |
-| 11 | `$PY rig.py touch GO` on the spare sheet | As in 7 | As in 7. If the five heights differ by more than 1 mm from step 7, the marker crept in the jaws |
+| 11 | `$PY rig.py touch GO` on the spare sheet | As in 7 | As in 7. If the five heights differ by more than 1 mm from step 7, the marker crept in the jaws: tape it tighter, repeat steps 3 and 7, and draw sheet 2 again (`$PY draw.py paper session/marker.npy --sheet 2 GO`). Mark the old run as bad |
 | 12 | `$PY rig.py handoff GO`, then `release GO`, then `park GO` | Level; opens; folds and switches off | Cap on, take the marker out before `park`, and answer `yes` |
 
 **What to keep:** each run's folder in `out/`: a flattened page and a raw picture after every stroke, `log.json` (for every stroke its order, command, planned, sent and measured joint angles, seconds since the last one) and `session.npz` (what the analysis reads).
