@@ -6,14 +6,16 @@ Every approach tried, including the ones that failed, and what replaced them.
 - Simulator works (`sim.py`).
 - **Changed to a brush pen (Felix, 23 Dec).** With a marker the JEPA was not needed: a 14-number calibration
   was as good as a perfect model in simulation. Now: calibration for the arm, JEPA for the brush.
-- **Next is the real brush, before any training.** `gate.py` decides from real strokes whether a formula
-  is enough (96 strokes, each different one painted twice). The arm agent is adding pressure control and the session (dry run only).
-- Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real.
-- Arm code written and dry-run only (`arm/`, `docs/notes_arm.md`). The arm has not moved.
+- **Next is the first arm session** (`arm/SESSION.md`): marker, then 96 brush strokes. `memory_test.py` decides from
+  the real strokes whether the brush remembers earlier ones, which is what a JEPA would be for. `gate.py` failed: do not use.
+- Arm code (`arm/`, `docs/notes_arm.md`) is ready and dry-run only. Reviewed three times by the second session, nothing
+  open at 9aac0b1. After a stop with a bad reading it may say the pen is still on the paper when it is up: left so on purpose.
+- Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real. Needed whatever the brush test says.
+- Waiting for Felix: brush pen and printed sheets; yes or no to a GPU for the artist; whether `artist/pressure.py` is wanted.
 - Planner, controls and learning test written (`docs/notes_planner.md`).
 - Not started: anything on the real arm, any GPU rental, any GitHub repo. Each needs Felix's go-ahead.
 
-**Two sessions work here since 23 Dec, 19:08.** Session 59029d: arm/, brush.py, gate.py, sim.py, model.py,
+**Two sessions work here since 23 Dec, 19:08.** Session 59029d: arm/, brush.py, gate.py, memory_test.py, sim.py, model.py,
 train_wm.py, this file and the plan. Session a7eccb: artist/, learn_sim.py, planner.py, renderer_model.py,
 docs/notes_planner.md, runs/show. Commit with explicit paths. Neither moves the arm without Felix's go-ahead.
 
@@ -198,5 +200,7 @@ Second round: the five hold (60 of 60 random Ctrl+C lifted the pen). Three small
 exited with success. Unknown options now fail. The right ones: 18 of 18 and 8 of 8 pass.
 
 ## Not yet verified
+- Anything about the real arm or a real brush: every number so far is from simulation or old recordings.
+- Steering the brush height by the joint readings.
 - That the simulator's errors resemble the real arm's.
 - That 32 strokes per portrait are enough to learn from.
