@@ -15,7 +15,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from sim import ARM_DIM, bezier
+from sim import ARM_DIM, bezier, ideal
 
 GRID = 14
 
@@ -81,10 +81,10 @@ def fourier(p, bands=8):
 
 class CanvasJEPA(nn.Module):
     def __init__(self, size=112, dim=192, latent=64, enc_depth=4, pred_dim=256, pred_depth=5, n_pts=16,
-                 encoder="vit"):
+                 encoder="vit", picture=False):
         super().__init__()
         self.cfg = dict(size=size, dim=dim, latent=latent, enc_depth=enc_depth, pred_dim=pred_dim,
-                        pred_depth=pred_depth, n_pts=n_pts, encoder=encoder)
+                        pred_depth=pred_depth, n_pts=n_pts, encoder=encoder, picture=picture)
         patch = size // GRID
         self.n_pts = n_pts
         self.local = encoder == "local"
@@ -101,6 +101,8 @@ class CanvasJEPA(nn.Module):
             self.proj = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, 2 * dim), nn.GELU(), nn.Linear(2 * dim, latent))
         self.p_in = nn.Linear(latent, pred_dim)
         self.p_pos = nn.Linear(32, pred_dim)
+        # optional: also show the predictor the stroke as commanded, drawn as a picture
+        self.p_pic = nn.Conv2d(1, pred_dim, 3 * patch, patch, patch) if picture else None
         self.s_in = nn.Sequential(nn.Linear(32 + 1 + 2, pred_dim), nn.GELU(), nn.Linear(pred_dim, pred_dim))
         self.z_in = nn.Sequential(nn.Linear(ARM_DIM, pred_dim), nn.GELU(), nn.Linear(pred_dim, pred_dim))
         self.pred = nn.ModuleList([Block(pred_dim, 4, cond=True) for _ in range(pred_depth)])
@@ -120,7 +122,10 @@ class CanvasJEPA(nn.Module):
         d = torch.cat([pts[:, 1:] - pts[:, :-1], pts[:, -1:] - pts[:, -2:-1]], 1) * 10
         t = torch.linspace(-1, 1, self.n_pts, device=pts.device)[None, :, None].expand(len(pts), -1, 1)
         s = self.s_in(torch.cat([fourier(pts), t, d], -1))
-        x = torch.cat([self.p_in(emb) + self.p_pos(fourier(self.centres)), s], 1)
+        x = self.p_in(emb) + self.p_pos(fourier(self.centres))
+        if self.p_pic is not None:
+            x = x + self.p_pic(ideal(ctrl, self.cfg["size"])[:, None]).flatten(2).transpose(1, 2)
+        x = torch.cat([x, s], 1)
         c = self.z_in(z)
         for b in self.pred:
             x = b(x, c)

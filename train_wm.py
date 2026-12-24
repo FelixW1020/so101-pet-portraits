@@ -155,6 +155,7 @@ def main():
     ap.add_argument("--pred-depth", type=int, default=5)
     ap.add_argument("--dim", type=int, default=192)
     ap.add_argument("--pred-dim", type=int, default=256)
+    ap.add_argument("--picture", action="store_true", help="show the predictor the commanded stroke as a picture")
     ap.add_argument("--latent", type=int, default=32)
     ap.add_argument("--encoder", default="local", choices=["local", "vit"])
     ap.add_argument("--every", type=int, default=500)
@@ -162,7 +163,7 @@ def main():
     torch.manual_seed(0)
     out = Path("runs") / a.name
     out.mkdir(parents=True, exist_ok=True)
-    model = CanvasJEPA(a.size, dim=a.dim, latent=a.latent, encoder=a.encoder, enc_depth=a.enc_depth, pred_dim=a.pred_dim, pred_depth=a.pred_depth).to(DEV)
+    model = CanvasJEPA(a.size, dim=a.dim, latent=a.latent, encoder=a.encoder, picture=a.picture, enc_depth=a.enc_depth, pred_dim=a.pred_dim, pred_depth=a.pred_depth).to(DEV)
     probe = Probe(a.size, a.latent).to(DEV)
     reg = SIGReg().to(DEV)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters on {DEV}", flush=True)
@@ -206,8 +207,8 @@ def main():
                      **evaluate(model, probe, size=a.size))
             log.append(m)
             print(json.dumps({k: round(v, 3) for k, v in m.items()}), flush=True)
-            (out / "log.json").write_text(json.dumps(log, indent=1))
-            torch.save(dict(model=model.state_dict(), probe=probe.state_dict(), cfg=model.cfg, args=vars(a)), out / "wm.pt")
+            (out / "log.json").write_text(json.dumps(dict(args=vars(a), wide_play=sim.WIDE, log=log), indent=1))
+            torch.save(dict(model=model.state_dict(), probe=probe.state_dict(), cfg=model.cfg, args=vars(a), wide_play=sim.WIDE), out / "wm.pt")
 
 
 if __name__ == "__main__":

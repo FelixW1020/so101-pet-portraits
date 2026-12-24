@@ -4,8 +4,10 @@ Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (23 Dec 2026)
 - Simulator works (`sim.py`).
-- **JEPA learning, not yet better than the baseline.** The new encoder fixed the lost position;
-  training on the Mac is now the slow part.
+- **The JEPA beats "as commanded" for the first time:** 1.20 against 2.20 mm on unseen arms, once it
+  also sees the commanded stroke as a picture. It is told the arm's numbers; on the real arm those
+  must be fitted from photos, which is not shown yet.
+- **Open question for the whole claim:** a plain calibration may leave the JEPA little to win (below).
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real.
 - Arm code written and dry-run only (`arm/`, `docs/notes_arm.md`). The arm has not moved.
 - A helper agent is writing the planner with the learning test.
@@ -65,6 +67,29 @@ then zsh passing the command as one word). Findings that change the plan:
 - Gear play fitted from old recordings is larger than the simulator's 1.0 +- 0.5 mm: roughly 1-4 mm in
   x and 1-10 mm in y. The simulator's ranges must be widened before the final training run.
 - The load stop is weak (16 mm of push in the pretend arm), so the floor on descents is the protection.
+
+**Embedding size 16, 32 or 64: undecided.** After 1,000 steps the offset scores were 3.19, 3.85 and
+3.43 mm, all worse than "as commanded" (2.20). Under-trained, so no ranking. 16 kept: cheapest, and
+no worse here.
+
+**Showing the predictor the commanded stroke as a picture: the change that made it work.** Size 16,
+unseen arms, half random and half held-out sketch strokes (offset score, median):
+
+| step | JEPA | JEPA, wrong arm's numbers | as commanded |
+|---|---|---|---|
+| 500 | 2.23 | 2.60 | 2.20 |
+| 1,000 | 1.24 | 2.73 | 2.20 |
+| 1,500 | 1.20 | 2.49 | 2.20 |
+
+On the held-out sketch strokes alone: 1.17 against 2.28 mm. The score itself reads the true page at
+0.34 mm. The older decoder score still disagrees (3.21 mm at step 1,500, rising), so the decoder's
+reading of predicted pages is not usable yet. One seed, 128 test strokes.
+
+**Little room above a plain calibration (planner agent, still working, `docs/notes_planner.md`).** Real
+sketches, 40 simulated arms: open loop 1.13 mm, 12-number calibration 0.43, perfect knowledge 0.23.
+The JEPA can win about 0.2 mm, or 0.2-0.4 with an extra error a calibration cannot describe. The size
+of that extra error was chosen by us, so the real arm has to be measured before renting a GPU for the
+JEPA. Larger gear play, as the old recordings suggest, would leave more room: it depends on direction.
 
 ## Not yet verified
 - That the simulator's errors resemble the real arm's.

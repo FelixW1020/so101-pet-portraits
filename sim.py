@@ -8,6 +8,7 @@ torch, so pages are made on the GPU while training and nothing is stored on disk
 from __future__ import annotations
 
 import math
+import os
 
 import torch
 import torch.nn.functional as F
@@ -21,6 +22,10 @@ SPEC = [("offset", 2, 0.0, 1.5 * MM), ("rot", 1, 0.0, math.radians(1.0)), ("scal
         ("warp", 6, 0.0, 0.8 * MM), ("backlash", 2, 1.0 * MM, 0.5 * MM), ("lag", 1, 0.8 * MM, 0.4 * MM),
         ("width", 1, 1.0 * MM, 0.2 * MM), ("press", 3, 0.0, 1.0)]
 ARM_DIM = sum(s[1] for s in SPEC)
+# ARM_PLAY=wide: gear play as fitted from this arm's old recordings (docs/notes_arm.md), larger front
+# to back (y) than sideways (x). Off by default so experiments already running do not change.
+WIDE = os.environ.get("ARM_PLAY") == "wide"
+PLAY = ((1.8 * MM, 3.0 * MM), (0.8 * MM, 1.5 * MM))
 POSITIVE = {"backlash": 0.0, "lag": 0.05 * MM, "width": 0.5 * MM}
 
 
@@ -32,6 +37,8 @@ def sample_arms(n, device="cpu", gen=None):
 def unpack(z):
     out, i = {}, 0
     for name, k, mean, spread in SPEC:
+        if name == "backlash" and WIDE:
+            mean, spread = (z.new_tensor(p) for p in PLAY)
         v = mean + spread * z[:, i:i + k]
         out[name] = v.clamp_min(POSITIVE[name]) if name in POSITIVE else v
         i += k
