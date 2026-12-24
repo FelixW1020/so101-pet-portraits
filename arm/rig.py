@@ -1,7 +1,7 @@
 """Everything that really moves the arm. Nothing here runs without --i-may-move-the-arm.
 
     source ~/so101/config.sh
-    $PY rig.py handoff --i-may-move-the-arm     # jaws open, level, facing the camera: put the marker in
+    $PY rig.py handoff --i-may-move-the-arm     # jaws open, level, facing the camera: put the marker or brush in
     $PY rig.py grip    ...                      # close on the marker
     $PY rig.py point P1 ...  /  point P2        # hold the tip 1 cm above a cross, to slide the sheet under it
     $PY rig.py touch   ...                      # find the paper's height at five points, Enter by Enter
@@ -15,11 +15,17 @@ Geometry Dash project's arm.py (tested on this arm), imported and not changed.
 Safety, in the order it acts:
   1. draw.plan refuses a stroke before anything moves (reach, speed, floor).
   2. Rig.send, the only place that writes joint goals, works out where the rounded goals put the pen and
-     refuses any below the floor: 6 mm under the last first touch on paper, 2 cm above it in air mode.
+     refuses any below the floor: 6 mm under the last first touch on paper, 2 cm above it in air mode. For a
+     brush the floor is 2 mm under its deepest press (5 mm for a 3 mm press; draw.brush_floor says why).
   3. While moving: a joint more than BEHIND off its goal (looked at 10 times a second), or a jump in load
      (25 times a second on the way down, 10 while drawing), stops it.
-  4. After any stop, and after Ctrl+C, the pen is lifted 2 cm straight up and the arm holds.
+  4. A brush that the encoders see below that floor stops the stroke too.
+  5. After any stop, and after Ctrl+C, the pen is lifted 2 cm straight up and the arm holds.
 Not caught: a light push. On 21 Dec 4 mm of pressing did not show in the loads. The floor is what protects.
+
+Brush strokes are steered (Rig.follow with `tr`): 25 times a second the encoders say where the tip really is,
+and shoulder, wrist and base are nudged until its height and place are right. The elbow stands still. The
+nudge is at most HOLD_DEG a joint and never lowers a goal by more than HOLD_DOWN. NOT tested on the real arm.
 """
 from __future__ import annotations
 
@@ -45,6 +51,12 @@ LOAD_TOUCH = 60         # 0.1 % units: load jump that stops a slow touch-down (f
 LOAD_STROKE = 120       # the same while drawing, where the loads also follow the pose. NOT tested
 STEP = 0.05             # cm per Enter in `touch`
 FIRST_FLOOR = 1.0       # cm past the expected touch that the very first point may go: only a ruler says where it is
+HOLD = 5.0              # brush: the nudge grows by this many times the error per second
+HOLD_DEG = 3.0          # deg, the most it may move a joint's goal
+HOLD_DOWN = 0.15        # cm, the most it may lower a goal: with 0.5 mm of rounding this stays above the floor
+TRAIL = 4               # ticks (80 ms) by which the arm trails its goals
+SPARE = 2.5             # s added to the longest way between two strokes, for the photo
+SCRAP_GAP = 30.0        # s from the last priming stroke to the first stroke of a sheet, if the person is quick
 TOUCH_AT = [(0.1, 0.1), (0.9, 0.1), (0.5, 0.5), (0.1, 0.9), (0.9, 0.9)]
 
 
@@ -74,7 +86,10 @@ class Rig:
     def __init__(self, arm, s: Setup, clock=time):
         self.arm, self.s, self.clock, self.hook = arm, s, clock, load_stop
         self.pen = True         # is a marker in the jaws?
-        self.log = []           # (seconds, phase, goals, measured) ten times a second
+        self.rows = []          # one per reading: seconds, phase, planned, sent and measured joint angles, loads
+        self.hold = True        # steer brush strokes by the encoders
+        self.lifted = None      # clock time at which the last stroke left the paper
+        self.worst_late = 0.0   # s by which the 50-a-second loop fell behind, at worst
 
     # -- reading
     def goal5(self):
@@ -89,6 +104,23 @@ class Rig:
         s = self.s
         tip = geom.pen_tip(geom.unraw(raw5)[None], s.pen if self.pen else (0, 0, 0))[0]
         return float(tip[0, 2] - s.plane(s.to_page(tip[:, :2]))[0])
+
+    def seen(self, raw5):
+        """cm above the paper as the encoders see it (after rig.py touch), and where on the table."""
+        tip = geom.pen_tip(geom.unraw(raw5)[None], self.s.pen)[0]
+        return float(tip[0, 2] - self.s.aim(self.s.to_page(tip[:, :2]), np.zeros(1))[0, 2]), tip[0]
+
+    def nudged(self, q, add):
+        """Motor units for planned angles `q` (deg) plus the nudge, which may lower the tip by HOLD_DOWN at most."""
+        plan = self.height(draw.height_first(q[None], self.s)[0])
+        for _ in range(4):
+            g = q.copy(); g[:4] = np.clip(g[:4] + add, geom.LIM[:, 0], geom.LIM[:, 1])
+            r = draw.height_first(g[None], self.s)[0]
+            down = plan - self.height(r)
+            if down <= HOLD_DOWN:
+                return r
+            add = add * [1, 0.9 * HOLD_DOWN / down, 1, 0.9 * HOLD_DOWN / down]
+        return draw.height_first(q[None], self.s)[0]
 
     def loads(self):
         l = self.arm.bus.sync_read("Present_Load", normalize=False, num_retry=2)
@@ -105,14 +137,35 @@ class Rig:
         except Exception:  # noqa: BLE001  one dropped packet is fine; the next one catches up
             pass
 
-    def follow(self, raw, phase, floor, watch=True):
-        """Send goals at draw.RATE. Stops with Stop."""
-        t0, base, hits = self.clock.perf_counter(), None, 0
+    def follow(self, raw, phase, floor, watch=True, tr=None):
+        """Send goals at draw.RATE. Stops with Stop. tr: the stroke these goals belong to (for the log, and to
+        steer a brush)."""
+        t0, base, hits, low, last = self.clock.perf_counter(), None, 0, 0, None
+        steer = tr is not None and tr.aim is not None and self.hold and bool(self.s.paper_measured)
+        add, fade = np.zeros(4), 1.0
         for k, g in enumerate(raw):
+            if steer and add.any() and phase[k] != "in":
+                fade = max(0.0, fade - 1 / draw.RATE) if phase[k] == "out" else 1.0       # let go of it over 1 s
+                g = self.nudged(tr.deg[k], add * fade)
             self.send(g, floor)
-            if k % 5 == 4:
+            fine = tr is not None and phase[k] not in ("in", "out")
+            if k % 2 == 0 if fine else k % 5 == 4:
                 now = self.now5()
-                self.log.append((round(self.clock.perf_counter() - t0, 3), str(phase[k]), [int(v) for v in g], [int(v) for v in now]))
+                t = self.clock.perf_counter() - t0
+                self.worst_late = max(self.worst_late, t - (k + 1) / draw.RATE)
+                self.rows.append((round(t, 3), str(phase[k]), (tr.deg[k] if tr is not None else geom.unraw(raw[k])).round(3).tolist(),
+                                  geom.unraw(g).round(3).tolist(), geom.unraw(now).round(3).tolist(), last))
+                if steer and phase[k] in ("across", "down", "draw") and k >= TRAIL and not np.isnan(tr.aim[k - TRAIL, 0]):
+                    q, a = geom.unraw(now), tr.aim[k - TRAIL]
+                    want, m = geom.solve_still(a[:3], q[2], a[3], self.s.pen)
+                    if m[0] > 0:
+                        miss = want[0, :4] - q[:4]; miss[2] = 0
+                        add = np.clip(add + HOLD * 2 / draw.RATE * miss, -HOLD_DEG, HOLD_DEG)
+                if fine and tr.aim is not None and tr.mode == "paper" and self.s.paper_measured:
+                    h = self.seen(now)[0]
+                    low = low + 1 if h < floor else 0
+                    if low >= 2:
+                        raise Stop(f"the encoders see the brush {-h * 10:.1f} mm under first touch, below the floor ({-floor * 10:.1f} mm)")
                 off = now - g
                 if np.abs(off[:4]).max() > BEHIND:
                     j = int(np.abs(off[:4]).argmax())
@@ -120,7 +173,7 @@ class Rig:
                     self.arm.bus.sync_write("Goal_Position", self.arm.goal, normalize=False, num_retry=3)
                     raise Stop(f"{ARM[j]} is {off[j] / geom.kin.K:+.0f} deg off its goal ({phase[k]}): something in the way?")
             if watch and (phase[k] == "down" and k % 2 or phase[k] in ("draw", "touch") and k % 5 == 4):
-                l = self.loads()                                   # 25 times a second on the way down
+                l = last = self.loads()                            # 25 times a second on the way down
                 if base is None and phase[k] != "draw":
                     base = l
                 why = self.hook(str(phase[k]), l, base)
@@ -166,17 +219,23 @@ class Rig:
         return (geom.pen_tip(geom.unraw(r)[None], P)[0] - geom.pen_tip(geom.unraw(self.goal5())[None], P)[0])[0]
 
     # -- finding the paper
+    def over(self, xy, h, brush, elbow_up=0.0):
+        """Goals for `touch`. A brush is lowered as in a stroke, with the elbow already in its place, because
+        coming down any other way leaves the gears elsewhere and the height 2-4 mm off."""
+        elbow = self.s.joints(xy, 0.0, trim=False)[0][0, 2] + elbow_up if brush else None
+        return self.s.joints(xy, h, trim=False, elbow=elbow)
+
     def touch(self, ask=input, points=TOUCH_AT, say=print):
         """At each point: 3 cm above, then down STEP at a time, once per Enter, until the person says it
         touches. The floor is 10 mm under where the ruler says the paper is (counting how far the arm hangs
         low), then 6 mm under the last touch."""
-        s, got, side = self.s, [], []
-        s.paper_z, s.paper_measured, s.trim = [0.0] * 3, "", Setup().trim
+        s, got, side, brush = self.s, [], [], self.s.soft > 0
+        s.paper_z, s.paper_m, s.paper_measured, s.trim = [0.0] * 3, [0.0] * 3, "", Setup().trim
         guess = None
         for n, xy in enumerate(points, 1):
             xy = np.array(xy)
             h = 3.0 if guess is None else guess + 1.0
-            q, m = s.joints(xy, h, trim=False)
+            q, m = self.over(xy, h, brush, draw.ELBOW_SIDE)
             if not m[0] > draw.MARGIN:
                 raise Stop(f"touch point {n} is out of reach")
             self.goto(q[0], f"above touch point {n}", clear=2.5 if guess is None else guess + 0.7)
@@ -189,11 +248,11 @@ class Rig:
             floor = guess - below
             say(f"Point {n} of {len(points)}. The tip should touch about {(h - guess) * 10:.0f} mm lower; it will not go more than {below * 10:.0f} mm past that.")
             top, target = h, min(h, guess + (0.4 if got else 1.2))
-            path, _ = s.joints(np.repeat(xy[None], 40, 0), top + (target - top) * draw.ease(39), trim=False)
+            path = np.concatenate([self.over(xy, top + (target - top) * u, brush, draw.ELBOW_SIDE * (1 - min(1.0, 2 * u)))[0] for u in draw.ease(39)])
             self.follow(geom.raw(path), ["touch"] * 40, floor)
             h, base = target, self.loads()
             while True:
-                a = ask("  Enter = 0.5 mm lower, 1 to 5 = that many mm lower, t = it touches, q = stop: ").strip().lower()
+                a = ask("  Enter = 0.5 mm lower, 1 to 5 = that many mm lower, t = " + ("the tip left a dot" if brush else "it touches") + ", q = stop: ").strip().lower()
                 if a == "t":
                     break
                 if a == "q":
@@ -206,13 +265,13 @@ class Rig:
                         say("  that would pass the floor: smaller steps"); continue
                     raise Stop("reached the floor without a touch: measure how far the marker sticks out again")
                 h -= by
-                q, _ = s.joints(xy, h, trim=False)
+                q, _ = self.over(xy, h, brush)
                 self.send(geom.raw(q)[0], floor)
                 self.clock.sleep(0.25)
                 why = self.hook("touch", self.loads(), base)
                 if why:
                     raise Stop(why)
-            got.append(h)
+            got.append(h + (STEP / 2 if brush else 0.0))       # it touched somewhere in the last half millimetre
             d = self.sag(0.3)
             side.append(-d)
             say(f"  touch with the goal at {h * 10:+.1f} mm; the arm hangs {-d[2] * 10:.0f} mm low, {d[0] * 10:+.0f} mm forward, {d[1] * 10:+.0f} mm to its left")
@@ -223,6 +282,7 @@ class Rig:
         z, side = fit(got), np.array(side)
         off = np.abs(A @ z - got).max()
         s.paper_z = [round(float(v), 4) for v in z]
+        s.paper_m = [round(float(v), 4) for v in fit(np.array(got) - side[:, 2])]     # side is wanted minus measured
         s.trim = [[round(float(v), 4) for v in fit(side[:, k])] for k in (0, 1)] + [[0.0] * 3]
         if np.abs(side[:, :2]).max() > 2.0:
             raise Stop(f"the arm hangs {np.abs(side[:, :2]).max():.1f} cm to one side: something is wrong, nothing saved")
@@ -232,15 +292,25 @@ class Rig:
         return off
 
     # -- strokes
-    def stroke(self, tr, shot=None):
-        """Run one planned stroke from the photo pose, then call shot() for the picture."""
+    def stroke(self, tr, shot=None, gap=None):
+        """Run one planned stroke from the photo pose, then call shot() for the picture. gap: s from the last
+        stroke leaving the paper to this one touching it; the arm waits in the photo pose to make it so.
+        Returns (what shot() gave, seconds since the last stroke or None)."""
         if np.abs(geom.raw(tr.deg[:1])[0] - self.goal5()).max() > 3:
             self.goto(tr.deg[0], "to the photo pose")
         if tr.mode == "paper" and not self.s.paper_measured:
             raise Stop("the paper's height was never measured: rig.py touch")
-        self.follow(tr.raw, tr.phase, tr.floor)
+        if tr.mode == "paper" and (tr.aim is not None) != (self.s.soft > 0):
+            raise Stop("a brush stroke needs a brush in the jaws, a marker stroke a marker (setup.json: soft)")
+        names = list(tr.phase)
+        lead, end = names.index("draw") / draw.RATE, names.index("up") / draw.RATE
+        if gap and self.lifted is not None:
+            self.clock.sleep(max(0.0, self.lifted + gap - lead - self.clock.perf_counter()))
+        t0, before, self.rows, self.worst_late = self.clock.perf_counter(), self.lifted, [], 0.0
+        self.follow(tr.raw, tr.phase, tr.floor, tr=tr)
+        self.lifted = t0 + end
         self.clock.sleep(0.3)
-        return shot() if shot else None
+        return shot() if shot else None, None if before is None else t0 + lead - before
 
 
 def guarded(rig, job):
@@ -268,40 +338,141 @@ def connect(s, look_only=False):
     return m, rig
 
 
-def run(trajs, s: Setup, a):
+def along(ctrl, tr, rows, s: Setup, n=20):
+    """x, y (page) and pressure at brush.curve's n points of the stroke: as planned, and as the encoders saw them."""
+    draws = tr.phase == "draw"
+    want = tr.want[draws]
+    fine = draw.bezier(np.asarray(ctrl)[:, :2], 2001)
+    far = lambda p: np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    at = far(fine)[np.linspace(0, 2000, n).astype(int)] / far(fine)[-1]           # share of the length at each point
+    g = far(want[:, :2]); g = g / g[-1] + 1e-9 * np.arange(len(g))
+    pick = lambda y: np.stack([np.interp(at, g, y[:, k]) for k in range(3)], 1)
+    press = tr.pressure[draws] if tr.pressure is not None else np.full(len(want), np.nan)
+    planned = pick(np.c_[want[:, :2], press])
+    t = np.array([r[0] for r in rows]) if rows else np.zeros(0)
+    if len(t) < 4 or not s.paper_measured:
+        return planned, np.full((n, 3), np.nan)
+    tip = geom.pen_tip(np.array([r[4] for r in rows]), s.pen)[0]
+    xy = s.to_page(tip[:, :2])
+    h = tip[:, 2] - s.aim(xy, np.zeros(len(xy)))[:, 2]
+    seen = np.c_[xy, ((draw.AIR if tr.mode == "air" else 0.0) - h) / s.deep]
+    when = (np.where(draws)[0] + TRAIL) / draw.RATE
+    return planned, pick(np.stack([np.interp(when, t, seen[:, k]) for k in range(3)], 1))
+
+
+def as_stroke(path):
+    """(n, 3) points at brush.curve's n points -> the 4 control points of the cubic that fits them best."""
+    t = np.linspace(0, 1, len(path))[:, None]
+    B = np.concatenate([(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t ** 2 * (1 - t), t ** 3], 1)
+    return np.linalg.lstsq(B, path, rcond=None)[0]
+
+
+class Book:
+    """Everything a session leaves behind: log.json (after every stroke) and session.npz (what gate.py reads:
+    cmd, before, after, label, sheet; and besides, planned and measured (N, 20, 3) paths, the gap in s, and
+    cmd_measured (N, 4, 3), the cubic nearest to `measured`, about 0.3 mm of depth off it)."""
+
+    def __init__(self, out, s, info):
+        self.out, self.head = out, dict(info, setup=vars(s).copy(), rate_hz=draw.RATE)
+        self.strokes, self.arrays = [], []
+
+    def add(self, meta, ctrl, tr, rig, since, before, after, photo, hot):
+        planned, seen = along(ctrl, tr, rig.rows, rig.s)
+        k = len(self.strokes)
+        col = lambda i: [r[i] for r in rig.rows]
+        self.strokes.append(dict(order=k, label=meta.get("label", f"S{k}"), sheet=meta.get("sheet", 1), **{a: b for a, b in meta.items() if a not in ("label", "sheet", "order")},
+                                 command=np.asarray(ctrl, float).round(6).tolist(), mode=tr.mode, seconds_since_previous=None if since is None else round(since, 3),
+                                 photo=photo, hottest_motor_c=hot, loop_late_s=round(rig.worst_late, 3), planned_xyp=planned.round(4).tolist(), measured_xyp=[[None if np.isnan(v) else round(float(v), 4) for v in p] for p in seen],
+                                 t=col(0), phase=col(1), planned_deg=col(2), sent_deg=col(3), measured_deg=col(4), load=col(5)))
+        if after is not None:
+            self.arrays.append((np.asarray(ctrl, float), before, after, planned, seen, np.nan if since is None else since))
+        self.save(pictures=False)
+
+    def save(self, pictures=True):
+        (self.out / "log.json").write_text(json.dumps(dict(self.head, strokes=self.strokes)))
+        if pictures and self.arrays:
+            c, b, f, p, m, g = zip(*self.arrays)
+            st = self.strokes[:len(c)]
+            np.savez(self.out / "session.npz", cmd=np.array(c, float), before=np.array(b, np.float32), after=np.array(f, np.float32),
+                     label=np.array([x["label"] for x in st], dtype="<U12"), sheet=np.array([x["sheet"] for x in st], int),
+                     cmd_measured=np.array([as_stroke(x) for x in m]), planned=np.array(p), measured=np.array(m), gap=np.array(g, float))
+
+
+def session(rig, trajs, ctrls, metas, info, book, cam=None, ask=input, say=print):
+    """Draw the strokes in order, sheet by sheet, with a picture before and after each."""
+    s, brush = rig.s, trajs[0].aim is not None
+    paper = trajs[0].mode == "paper"
+    lead = [list(t.phase).index("draw") / draw.RATE for t in trajs]
+    tail = [(len(t.phase) - list(t.phase).index("up")) / draw.RATE for t in trajs]
+    gap = info.get("gap_s") if paper else None
+    if gap and max(tail) + max(lead) + 0.3 + (SPARE if cam else 0) > gap:
+        raise Stop(f"{gap} s between strokes is too short: the longest way needs {max(tail) + max(lead) + 0.3 + SPARE:.1f} s")
+    rig.goto(trajs[0].deg[0], "to the photo pose")
+    sheet, page = None, None
+    for i, (tr, c, meta) in enumerate(zip(trajs, ctrls, metas)):
+        new = meta.get("sheet", 1) != sheet
+        if new:
+            sheet = meta.get("sheet", 1)
+            first = None
+            scrap = brush and not info.get("is_priming")
+            if paper and ("sheet" in meta or brush):
+                left = " ".join(str(v) for v in dict.fromkeys(m.get("sheet", 1) for m in metas[i:]))
+                put = "Scrap paper" if info.get("is_priming") else f"SHEET {sheet}: clean sheet against the strips, taped flat"
+                put += (", scrap paper over the drawing area (tags free)" if scrap else "") + (", brush uncapped" if brush else "")
+                if ask(f"{put}. Hands away, then Enter" + (f" (stop = finish here, go on later with --sheet {left})" if "sheet" in meta else "") + ": ").strip().lower() == "stop":
+                    say("Stopped between sheets. Holding in the photo pose." + (" Cap the brush." if brush else "")); return
+            if paper and scrap:
+                for p in draw.prime():
+                    rig.stroke(draw.plan(p, s, "paper"), gap=gap)
+                if cam:                                      # the same three strokes every time: how alike is the ink?
+                    cam.page(book.out / f"sheet{sheet}_priming.png")
+                ask("Take the scrap paper away without touching the brush. Hands away, then Enter: ")
+                first = SCRAP_GAP
+            if cam:
+                rig.clock.sleep(0.5); page, note = cam.page(book.out / f"sheet{sheet}_blank.png"); say("blank page:", note)
+        rig.arm.check_heat()
+        name = f"{i + 1:02d}_{meta.get('label', 'stroke')}.png"
+        got, since = rig.stroke(tr, (lambda: cam.page(book.out / name)) if cam else None, gap=(first if new else gap))
+        after, note = got or (None, "")
+        hot = rig.arm.temps()
+        book.add(meta, c, tr, rig, since, page, after, name if cam else None, max(hot.values()))
+        page = after
+        say(f"stroke {i + 1}/{len(trajs)} {meta.get('label', '')}: {'' if since is None else f'{since:.1f} s after the last, '}hottest motor {max(hot.values())} C ({max(hot, key=hot.get)}); {note}"
+            + (f"  LOOP LATE by {rig.worst_late * 1000:.0f} ms" if rig.worst_late > 0.04 else ""))
+        if i + 1 == len(trajs) or metas[i + 1].get("sheet", 1) != sheet:
+            book.save()
+    say("Done. Holding in the photo pose." + (" Cap the brush." if brush else ""))
+
+
+def run(trajs, s: Setup, a, ctrls, metas, info):
     """draw.py air / paper."""
     if not getattr(a, "i_may_move_the_arm", False):
         sys.exit("Needs --i-may-move-the-arm.")
     if not s.pen_measured:
-        sys.exit("The marker was never measured: `page.py --pen CM --save` first (cm from the closed fingertips to the writing tip).")
+        sys.exit("The pen was never measured: `page.py --pen CM --save` first (cm from the closed fingertips to the writing tip).")
     if a.mode == "paper" and not s.paper_measured:
         sys.exit("The paper's height was never measured: `rig.py touch` first.")
+    if a.mode == "paper" and (trajs[0].aim is not None) != (s.soft > 0):
+        sys.exit("These are brush strokes, and setup.json says a marker is in the jaws (`page.py --soft CM --save`)." if s.soft == 0
+                 else "These are marker strokes, and setup.json says a brush is in the jaws (`page.py --soft 0 --save`).")
     out = Path(a.out) / time.strftime("%m%d_%H%M%S"); out.mkdir(parents=True)
     cam = None
     if not a.no_photo:
         from photo import Camera
         cam = Camera(scale=a.bar / 100)
     _, rig = connect(s)
-    np.save(out / "goals.npy", np.array([[t.want[t.phase == "draw"][k] for k in (0, -1)] for t in trajs]))
-
-    def job():
-        rig.goto(trajs[0].deg[0], "to the photo pose")
-        if cam:
-            rig.clock.sleep(0.5); print("blank page:", cam.page(out / "00.png")[1])
-        for i, tr in enumerate(trajs, 1):
-            rig.arm.check_heat()
-            info = rig.stroke(tr, (lambda i=i: cam.page(out / f"{i:02d}.png")[1]) if cam else None)
-            hot = rig.arm.temps()
-            print(f"stroke {i}/{len(trajs)}: {tr.stats['seconds']:.1f} s; hottest motor {max(hot.values())} C ({max(hot, key=hot.get)}); {info or ''}")
-        print("Done. Holding in the photo pose.")
+    rig.hold = not a.no_hold
+    book = Book(out, s, dict(info, mode=a.mode, hold=rig.hold))
     try:
-        guarded(rig, job)
+        guarded(rig, lambda: session(rig, trajs, ctrls, metas, info, book, cam))
     finally:
-        (out / "log.json").write_text(json.dumps(rig.log))
-        rig.arm.bus.disconnect(disable_torque=False)
-        if cam:
-            cam.close()
-    print(f"Pictures and log: {out}")
+        try:
+            book.save()
+        finally:
+            rig.arm.bus.disconnect(disable_torque=False)
+            if cam:
+                cam.close()
+    print(f"Pictures, log.json{' and session.npz' if book.arrays else ''}: {out}")
 
 
 def main():

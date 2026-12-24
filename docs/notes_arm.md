@@ -10,6 +10,7 @@
 | `photo.py`, `sheet.pdf` | the sheet to print, camera picture -> flat page, synthetic test |
 | `geom.py`, `kin.py` | arm geometry with a pen, closed form; `kin.py` is a copy of the Geometry Dash one |
 | `check.py` | the dry-run checks below |
+| `session_strokes.py`, `session/` | the first session's strokes: 33 marker, 96 brush, each with a label, sheet and place in the order; `--join` puts several runs into one `session.npz` |
 | `SESSION.md` | the first real session, step by step |
 
 From Python: `draw.plan(ctrl, Setup.load(), "paper")` gives a path or raises `draw.Refused` with the reason.
@@ -111,3 +112,81 @@ Synthetic pictures (12 per row in the first table, 3 in the second), random turn
 - Loads while drawing: the 12 % stop is untested and may trip for no reason or too late.
 - Whether the photo pose clears the real camera's view, and the wrist camera's cables in it.
 - Flattening on real paper: curl, glare and the camera's focus are not in the synthetic pictures.
+
+## Brush pen
+
+Still dry runs only. "Pretend arm" is the real driving code (`rig.py`) against made-up servos with this arm's measured lag and play; `check.py height`, `check.py brush`, `check.py rig`.
+
+### How well can pen height be controlled?
+
+**Not well enough to trust without measuring it. This is the weakest point of the plan.** The planned height is right to 0.13 mm (worst of 600 strokes). What the arm makes of it is not:
+
+| Pretend arm, 24 strokes | Depth off, rms | 5% to 95% | Two copies of a stroke differ by | Steps told apart in 3 mm |
+|---|---|---|---|---|
+| Goals only, play in the elbow (two fits) | 0.73 / 0.67 mm | -1.1 to +1.5 mm | 0.20 / 0.17 mm | 2.5 / 2.7 |
+| Steered by the encoders, the same | 0.60 / 0.41 mm | -0.7 to +1.4 mm | 0.28 / 0.22 mm | 3.0 / 4.2 |
+| Play in the shoulder, steered or not | **stopped while priming: more than 5 mm deep** | | | |
+
+"Told apart" means 2.8 standard deviations between steps, 1 + 3 / (2.8 sd). So **two to four pressures: light, middle, heavy.** The old recordings do not say whether the play sits in the elbow or the shoulder; three data sets disagree. If it is the shoulder, the session cannot be drawn with a 3 mm press at all.
+
+What this arm's own recordings (Geometry Dash, read only) say:
+- **Same motion, same place: 0.16 mm** (standard deviation of the hover height, median of 34 runs, 504 taps, the first two of each run left out; range 0.08-0.33). The first taps of a run differ by up to 3-4 mm.
+- **From above against from below: 3.5-4.4 mm apart** for the same goal.
+- 1 mm goal steps in one direction gave 0.3-1.2 mm steps, always the right way round. The first 3-6 mm after turning back gave almost none.
+
+The arm repeats itself; it does not obey. The error comes from direction and pose, so it is nearly the same each time.
+
+**What helps, best first**
+1. **Use the measured pressure, not the asked one, in every model.** The encoders sit on the joint side of the gears, so they know the height to about 0.1-0.2 mm even when the arm misses it (bending of the plastic is the part they miss). `session.npz` has it as `measured`, (N, 20, 3), at the points of `brush.curve`; `cmd_measured` is the nearest cubic, 0.3 mm off.
+2. **Steering by the encoders** (built, on by default, untested on the arm): a sixth to two fifths less error.
+3. **A longer brush and a deeper press.** 5 mm instead of 3 gives 1.7 times as many steps for the same error. Needs 11 mm of soft tip.
+4. **Stiffer motors.** LeRobot sets the position gain to 16, half the factory's 32. Doubling it should about halve droop and play (0.52 to 0.39 mm in a simpler model). It may shake, and it is stored in the motors, so it changes every other project on this arm: Felix's decision.
+5. **Five touch points** are needed but only fix the tilt of the paper, not play. The brush must come down the same way as in a stroke while touching; coming down the marker's way was 2-4 mm off.
+6. **Slower strokes: no gain** (12 against 6 mm/s: the same within 0.05 mm with goals only, 0.06 mm better steered). Play does not depend on speed.
+7. **A softer mount: do not.** It helps a marker keep contact. For a brush it adds a second unknown spring in series with the bristles.
+
+### A trap for the decision
+
+68-96% of the height error is the same in both copies of a stroke. `gate.py` counts whatever is wrong in the same way twice as learnable, so it can take the arm's height error for the brush's memory. Tried with the session's 96 strokes, the practice brushes and the pretend arm (steered, play in the elbow), seeds 10 and 12. The number is `formula_learnable`; under 0.17 means "formula is enough", over 0.25 "go on":
+
+| What gate.py was given | Formula brush (should be under 0.17) | Memory brush (should be over 0.25) |
+|---|---|---|
+| Perfect arm | 0.03 / 0.03 | 0.16 / 0.21 |
+| `cmd`, as gate.py reads it now | **0.40 / 0.52: wrong** | not tried |
+| `measured`, encoders miss nothing | 0.05 / 0.08 | 0.14 / 0.22 |
+| `measured`, encoders miss 0.2 mm, the same in both copies | **0.20 / 0.28: wrong or unclear** | 0.23 / 0.35 |
+
+- With `cmd`, the script says "go on with the JEPA" for a brush that has no memory.
+- With `measured` it is right about that brush, but only while the encoders miss less than about 0.2 mm.
+- The memory brush is no longer found with certainty, even on a perfect arm: bristles have to be pressed in and lifted out along the line, and the lighter ends leave less memory to see. The limits were set on strokes that start at full pressure.
+- To do before the session, in gate.py: read `measured`, give the formula one free pressure offset per pair of strokes, and set the limits again on tapered strokes with height error. Two seeds are too few to set anything.
+
+### Choices
+
+- **Pressure to depth:** depth = pressure x `deep` (setup.json, 3 mm). The first and last points of a stroke are always at pressure 0.
+- **Taper:** at most 0.5 mm deeper per mm of travel going in, 1 mm higher per mm coming out, and at most 0.3 of full pressure where a line turns back on itself. Never pressed while standing still. On real sketch strokes with random pressure this costs 0.06 on average and up to 0.55 on short ones, on the session's strokes 0.10 and up to 0.21: **a stroke under about 10 mm cannot be heavy.** The slopes are my judgement, not measured.
+- **Floor for a brush: 2 mm under the deepest press** (5 mm for a 3 mm press; the marker keeps 6 mm). Goals wander at most 1.5 mm down from steering and 0.5 mm from rounding. The tip can be another 3 mm lower than its goal (1 mm from judging first touch, 2 mm of play), so the soft part must be longer than the floor plus 3 mm: 9 mm for a 3 mm press. Shorter tips are refused. A stroke also stops when the encoders see the brush below the floor.
+- **Deepest press: I would choose 5 mm** with a brush that has 12 mm or more of soft bristle, after a first session at 3 mm. `page.py --deep 0.5 --save`.
+- **The elbow stands still while a brush stroke is drawn;** shoulder and wrist do the work. The pen's angle then drifts by up to 3 deg in the session's strokes; strokes that would drift more than 9.5 deg are refused.
+- **Stop 2 mm above the paper for 0.6 s** before touching, so that the steering has settled.
+
+### Session layout
+
+- 24 blocks A B A B, 8 sheets, blocks in a fixed random order (no sheet all of one kind, each kind spread over rows and time).
+- **One block fills one row of 4 cells.** Height error depends on the distance from the arm. In the simple model with goals only, cells one row apart differ by 0.6-0.7 mm and first to last row by 1.2-1.4 mm; cells in one row by 0.2-0.5 mm. Steered: 0.15-0.4, 0.15-0.6 and 0.1-0.4 mm. Both A's and both B's are two cells apart, so position weighs the same on both.
+- Pressures are asked for as in `brush.session()`. A first version asked for 0 at both ends, so that the command would be true; `gate.py` then no longer saw the practice brush's memory (0.08 instead of 0.27 on seed 10, no height error), because the middle of each stroke got too light.
+- 11 s from the end of one stroke to the start of the next, 30 s after priming, 12 mm/s. Late starts are logged, not hidden.
+
+### Tried and changed
+
+- **First version kept the pen's angle fixed.** The elbow, with the most play, then turned back whenever pressure eased: 2.3-3.8 mm rms in the first model. Keeping it still brought that to 0.4-0.8 mm in the two elbow fits.
+- **Correcting each joint by its own error** ran into its limit at the elbow and left the pen up to 5 mm off. It now corrects the tip, and leaves the elbow alone.
+- **Straight down to the paper** left 0.5 mm of error at the start of each stroke: hence the stop at 2 mm.
+- **Shoulder play with goals only** drove the pretend brush past 5 mm; the encoder stop caught it at 5.2 mm.
+
+### Not known until the arm moves
+
+- Whether the steering is steady on the real arm. It was tuned on made-up servos. `--no-hold` switches it off.
+- Real height error. Step B6 of `SESSION.md` measures it in 2 minutes without ink: go on only at 0.5 mm rms or less.
+- How wide this brush paints per mm of press, whether bristles recover between strokes, and whether 11 s is long enough or too long for its ink.
+- Bending of the printed parts under the brush. The encoders cannot see it.

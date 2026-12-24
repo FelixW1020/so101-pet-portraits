@@ -110,6 +110,37 @@ def solve(xyz, tilt, pen=PEN):
     return best, bm
 
 
+def solve_still(xyz, elbow, tilt, pen=PEN):
+    """As solve(), but with the elbow at given degrees (scalar or (N,)): shoulder and wrist put the tip in
+    place and the pen's angle is whatever comes out, the one nearer `tilt`. For brush strokes: the elbow has
+    by far the most play, so it is kept still while the pressure changes."""
+    xyz = np.atleast_2d(np.asarray(xyz, float))
+    n = len(xyz)
+    elbow, tilt = np.broadcast_to(np.asarray(elbow, float), (n,)), np.broadcast_to(np.asarray(tilt, float), (n,))
+    lat = _P0[1] + pen[1]
+    rr = np.hypot(xyz[:, 0], xyz[:, 1])
+    a1, a2 = _C[1] - _C[0], _C[2] - _C[1]
+    a3 = complex(_P0[0], _P0[2]) + pen[0] * _OUT + pen[2] * _UP - _C[2]
+    wrap = lambda a: np.rad2deg((a + np.pi) % (2 * np.pi) - np.pi)
+    best, off = None, None
+    with np.errstate(invalid="ignore", divide="ignore"):
+        head = np.arctan2(xyz[:, 1], xyz[:, 0]) - np.arcsin(lat / rr)
+        w = np.sqrt(rr ** 2 - lat ** 2) + 1j * xyz[:, 2] - _C[0]
+        th2 = np.deg2rad(elbow) * _S[1]
+        d = a1 + np.exp(1j * th2) * a2               # shoulder to wrist, as one bar
+        cosb = (np.abs(w) ** 2 - np.abs(d) ** 2 - abs(a3) ** 2) / (2 * np.abs(d) * abs(a3))
+        for s in (1, -1):
+            b = s * np.arccos(cosb) - (np.angle(a3) - np.angle(d))
+            th1 = np.angle(w) - np.angle(d + a3 * np.exp(1j * b))
+            q = np.stack([-np.rad2deg(head), wrap(th1) * _S[0], elbow, wrap(b - th2) * _S[2], np.full(n, ROLL)], 1)
+            t = np.abs(wrap(-(th1 + b) - np.angle(_OUT) - np.deg2rad(tilt)))
+            if best is None:
+                best, off = q, t
+            else:
+                best, off = np.where((t < off)[:, None], q, best), np.fmin(t, off)
+    return best, np.minimum(best[:, :4] - LIM[:, 0], LIM[:, 1] - best[:, :4]).min(1)
+
+
 def raw(deg5):
     """(N,5) degrees -> (N,5) motor units, rounded and kept inside the stops, as kin.to_raw does."""
     mid = np.array([kin.MID[j] for j in kin.ARM])

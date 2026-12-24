@@ -5,17 +5,26 @@
     $PY draw.py air strokes.npy   --i-may-move-the-arm   # the same motion 3 cm above the paper
     $PY draw.py paper strokes.npy --i-may-move-the-arm   # on the paper, a photo after each stroke
 
-A stroke is sim.py's: a cubic Bezier, 4 points (x, y) in page fractions, (0, 0) top left. From Python:
+A marker stroke is sim.py's: a cubic Bezier, 4 points (x, y) in page fractions, (0, 0) top left. A brush
+stroke is 4 points (x, y, pressure): 0 = the tip just touches, 1 = the deepest press (setup.json's `deep`,
+3 mm to begin with), itself a cubic Bezier along the same curve. From Python:
 
     traj = plan(ctrl, setup, mode="paper")   # raises Refused with the reason; never talks to the arm
 
 Every stroke: from the photo pose to 8 mm up-left of the start (page directions), 15 mm above the paper
 -> across to the start, always the same way, so the gears' play begins on the known side
 -> eased down -> along the curve at DRAW_MM_S, slower in corners -> up -> back to the photo pose.
+
+Brush strokes come down only until the tip touches. The brush is pressed in and lifted out while it moves,
+so that the bristles always trail (see `press_profile`), which means that a short stroke cannot reach full
+pressure and that the first and last millimetres are thin whatever was asked. traj.pressure is what was planned.
+The elbow, the joint with the most play, stands still from the approach to the lift, so the pen's angle drifts a
+few degrees along strokes that run towards or away from the arm.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +47,13 @@ PRESS = 0.2             # cm below first touch while drawing
 FLOOR = 0.6             # cm below first touch: no goal may ever be lower (the 21 Dec rule)
 AIR = 3.0               # cm added to every height in air mode
 AIR_FLOOR = 2.0         # cm above the paper: no goal lower than this in air mode
+PRESS_IN = 0.5          # brush: mm deeper per mm along the paper, at most. The tip then goes in at 27 deg or flatter
+PRESS_OUT = 1.0         # brush: mm higher per mm along the paper, at most: a pointed end
+TURN_PRESS = 0.3        # brush: most pressure where the line turns back on itself (180 deg within 4 mm)
+GUARD = 0.2             # brush: cm under the deepest press that is the floor (see brush_floor)
+ELBOW_SIDE = 4.0        # brush, deg: the elbow comes down this far to its place during the approach, always this way
+TILT_DRIFT = 8.0        # brush, deg: refuse strokes along which the pen's angle would change more than this each way
+HANG, T_HANG, T_LAST = 0.2, 0.6, 0.4   # brush: stop this high (cm) for so long (s), while rig.py steers the height right, then touch
 T_ACROSS, T_DOWN, T_SETTLE, T_END, T_UP = 0.6, 0.9, 0.16, 0.10, 0.75
 DRAW_DEG_S = 25.0       # joint speed limits; the arm has done 25 (arm.py's mean) and 53 (park's peak) before
 UPDOWN_DEG_S = 35.0
@@ -59,6 +75,8 @@ class Traj:
     mode: str
     floor: float         # cm above the paper that no goal may go below
     stats: dict
+    pressure: np.ndarray | None = None   # brush: (N,) pressure 0-1 as really planned; nan while travelling
+    aim: np.ndarray | None = None        # brush: (N, 4) where the encoders should see the tip (Setup.aim); nan while travelling
 
 
 def bezier(ctrl, n=2000):
@@ -70,9 +88,13 @@ def bezier(ctrl, n=2000):
 def check_stroke(ctrl, edge=0.0):
     """The curve, or Refused. Control points may lie off the page; the curve itself may not."""
     c = np.asarray(ctrl, float)
-    if c.shape != (4, 2) or not np.isfinite(c).all():
-        raise Refused(f"a stroke is 4 points (x, y), got shape {c.shape}" if c.shape != (4, 2) else "the stroke has missing numbers")
-    p = bezier(c)
+    if c.shape not in ((4, 2), (4, 3)):
+        raise Refused(f"a stroke is 4 points (x, y) or (x, y, pressure), got shape {c.shape}")
+    if not np.isfinite(c).all():
+        raise Refused("the stroke has missing numbers")
+    if c.shape[1] == 3 and (c[:, 2].min() < -1e-6 or c[:, 2].max() > 1 + 1e-6):
+        raise Refused(f"pressure goes from 0 to 1, got {c[:, 2].min():.2f} to {c[:, 2].max():.2f}")
+    p = bezier(c[:, :2])
     lo, hi = p.min(0), p.max(0)
     out = max(edge - lo.min(), hi.max() - (1 - edge), 0) * SIZE * 10
     if out > 1e-6:
@@ -82,8 +104,30 @@ def check_stroke(ctrl, edge=0.0):
     return p
 
 
-def timing(p, speed=DRAW_MM_S):
-    """Curve points (page fractions) -> page points at RATE, constant speed except for slow corners and ends."""
+def press_profile(g, q, wanted, deep):
+    """Pressure along the line -> depth in mm that the bristles can take. g: mm along the line, q: the points
+    (mm), wanted: pressure 0-1 there, deep: cm at pressure 1.
+    Starts and ends at 0. In between, at most PRESS_IN mm deeper and PRESS_OUT mm higher per mm of travel: a
+    brush pressed straight down splays and then has to swing round behind the handle. Where the line turns back
+    on itself the depth is capped, because there the bristles are pushed over their own tips."""
+    n, w = len(g) - 1, max(1, int(round(2.0 / g[1])))
+    a = np.pad(q, ((w, w), (0, 0)), mode="edge")
+    d1, d2 = a[w:-w] - a[:-2 * w], a[2 * w:] - a[w:-w]
+    turn = np.abs(np.arctan2(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0], (d1 * d2).sum(1)))
+    turn[:w] = turn[-w:] = 0
+    cap = np.interp(turn, np.deg2rad([75, 165]), [1.0, TURN_PRESS])
+    h = np.minimum(np.clip(wanted, 0, 1), cap) * deep * 10
+    h[0] = h[-1] = 0
+    for i in range(1, n + 1):
+        h[i] = min(h[i], h[i - 1] + PRESS_IN * (g[i] - g[i - 1]))
+    for i in range(n - 1, -1, -1):
+        h[i] = min(h[i], h[i + 1] + PRESS_OUT * (g[i + 1] - g[i]))
+    return h
+
+
+def timing(p, speed=DRAW_MM_S, pressure=None, deep=0.0):
+    """Curve points (page fractions) -> page points at RATE, constant speed except for slow corners and ends.
+    With `pressure` (0-1 at each point) also the planned depth in mm and the pressure that had to be cut, averaged over the length."""
     mm = p * SIZE * 10
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(mm, axis=0), axis=1))]
     n = max(8, int(np.ceil(s[-1] / 0.1)))
@@ -106,7 +150,45 @@ def timing(p, speed=DRAW_MM_S):
     t = np.r_[0, np.cumsum(ds / (0.5 * (v[1:] + v[:-1])))]
     tt = np.linspace(0, t[-1], max(2, int(np.ceil(t[-1] * RATE)) + 1))
     gg = np.interp(tt, t, g)
-    return np.stack([np.interp(gg, g, q[:, k]) for k in (0, 1)], 1) / (SIZE * 10)
+    out = np.stack([np.interp(gg, g, q[:, k]) for k in (0, 1)], 1) / (SIZE * 10)
+    if pressure is None:
+        return out
+    want = np.interp(g, s, pressure)
+    h = press_profile(g, q, want, deep)
+    return out, np.interp(gg, g, h), float((want - h / (deep * 10)).mean())
+
+
+def brush_floor(s: Setup, deep):
+    """cm under first touch that no brush goal may go below: the deepest press plus GUARD (2 mm).
+    More would let a mistake crush the brush; less would trip on ordinary goals: rounding moves them by up to
+    0.5 mm and the height correction (rig.py) by up to 1.5 mm downwards. What must never reach the paper is the
+    hard part that holds the bristles. The tip can be 3 mm lower than its goal says (1 mm from finding first
+    touch with a soft tip, 2 mm of gear play), so the soft part has to be longer than floor + 3 mm."""
+    low = deep + GUARD
+    if s.soft and low + 0.3 > s.soft * np.sin(np.deg2rad(s.tilt)):
+        raise Refused(f"a soft tip of {s.soft * 10:.0f} mm is too short to press {deep * 10:.1f} mm: with this arm's height errors its "
+                      f"holder could hit the paper. Deepest press allowed: {max(0, (s.soft * np.sin(np.deg2rad(s.tilt)) - 0.3 - GUARD) * 10):.1f} mm")
+    return low
+
+
+def height_first(deg, s):
+    """Motor units for a brush: of the eight ways to round shoulder, elbow and wrist up or down, the one that
+    puts the tip nearest its height (counted three times) and place."""
+    x = np.array([geom.kin.MID[j] for j in geom.kin.ARM]) + deg * geom.kin.K
+    best, cost = None, None
+    aim = geom.pen_tip(deg, s.pen)[0]
+    for k in range(8):
+        r = np.round(x)
+        for b, j in enumerate((1, 2, 3)):
+            r[:, j] = np.floor(x[:, j]) + (k >> b & 1)
+        e = geom.pen_tip(geom.unraw(r), s.pen)[0] - aim
+        c = e[:, 0] ** 2 + e[:, 1] ** 2 + 9 * e[:, 2] ** 2
+        if best is None:
+            best, cost = r, c
+        else:
+            t = c < cost
+            best, cost = np.where(t[:, None], r, best), np.where(t, c, cost)
+    return best.astype(int)
 
 
 def ease(n):
@@ -180,15 +262,31 @@ def photo_pose(s: Setup):
 
 
 # -- the stroke
-def plan(ctrl, s: Setup | None = None, mode="paper", start=None, end=None, speed=DRAW_MM_S, press=PRESS):
-    """Stroke -> Traj, or Refused. `start`/`end`: joint degrees before and after (default: the photo pose)."""
+def still_elbow(pts, s: Setup, mode="paper"):
+    """Elbow angle for a whole brush stroke: right for the middle of the distances from the arm it covers."""
+    r = np.hypot(*s.to_table(pts).T)
+    mid = pts[np.argmin(np.abs(r - (r.min() + r.max()) / 2))]
+    return float(s.joints(mid[None], AIR if mode == "air" else 0.0)[0][0, 2])
+
+
+def plan(ctrl, s: Setup | None = None, mode="paper", start=None, end=None, speed=DRAW_MM_S, press=PRESS, deep=None):
+    """Stroke -> Traj, or Refused. `start`/`end`: joint degrees before and after (default: the photo pose).
+    `press` is the marker's (cm), `deep` the brush's at pressure 1 (cm, default setup.json's)."""
     s = s or Setup.load()
     if mode not in ("paper", "air"):
         raise ValueError(mode)
     if not 0 <= press <= FLOOR - 0.1:
         raise Refused(f"pressing {press} cm is too near the {FLOOR} cm floor")
     base = AIR if mode == "air" else 0.0
-    pts = timing(check_stroke(ctrl), speed)
+    ctrl = np.asarray(ctrl, float)
+    p, brush = check_stroke(ctrl), ctrl.shape[1] == 3
+    if brush:
+        deep = s.deep if deep is None else deep
+        floor = brush_floor(s, deep)
+        pts, depth, cut = timing(p, speed, bezier(ctrl[:, 2:])[:, 0], deep)
+        press = 0.0                                   # come down until it just touches; the press comes with the line
+    else:
+        pts, floor = timing(p, speed), FLOOR
     home = photo_pose(s) if start is None or end is None else None
     start, end = home if start is None else np.asarray(start, float), home if end is None else np.asarray(end, float)
     up, dn = base + HOVER, base - press
@@ -198,15 +296,31 @@ def plan(ctrl, s: Setup | None = None, mode="paper", start=None, end=None, speed
     def add(name, xy, h):
         rows.append(np.concatenate([np.broadcast_to(xy, (len(h), 2)), np.asarray(h, float)[:, None]], 1)); names.extend([name] * len(h))
 
-    ends, _ = s.joints(pts[[0, 0, -1, -1]], [up, dn, dn, up])
+    still = still_elbow(bezier(ctrl[:, :2], 200), s, mode) if brush else None
+    ends, _ = s.joints(pts[[0, 0, -1, -1]], [up, dn, dn, up], elbow=still)
     slow = lambda a, b, t: int(np.ceil(max(t, 2.1 * np.nanmax(np.r_[0, np.abs(ends[a] - ends[b])]) / UPDOWN_DEG_S) * RATE))
     e = ease(int(T_ACROSS * RATE))[:, None]
     add("across", A + (pts[0] - A) * e, np.full(len(e), up))
-    add("down", pts[0], np.r_[up + (dn - up) * ease(slow(0, 1, T_DOWN))[1:], [dn] * int(T_SETTLE * RATE)])
-    add("draw", np.concatenate([pts[1:], np.repeat(pts[-1:], int(T_END * RATE), 0)]), np.full(len(pts) - 1 + int(T_END * RATE), dn))
+    if brush:
+        near = dn + HANG
+        add("down", pts[0], np.r_[up + (near - up) * ease(slow(0, 1, T_DOWN))[1:], [near] * int(T_HANG * RATE), near - HANG * ease(int(T_LAST * RATE))[1:]])
+    else:
+        add("down", pts[0], np.r_[up + (dn - up) * ease(slow(0, 1, T_DOWN))[1:], [dn] * int(T_SETTLE * RATE)])
+    n_end = int(T_END * RATE)
+    add("draw", np.concatenate([pts[1:], np.repeat(pts[-1:], n_end, 0)]),
+        base - np.r_[depth[1:], np.zeros(n_end)] / 10 if brush else np.full(len(pts) - 1 + n_end, dn))
     add("up", pts[-1], dn + (up - dn) * ease(slow(2, 3, T_UP))[1:])
     want = np.concatenate(rows)
-    q, m = s.joints(want[:, :2], want[:, 2])
+    if brush:
+        elbow = np.full(len(want), still)
+        k = np.array(names)
+        elbow[k == "across"] += ELBOW_SIDE * (1 - e[:, 0])
+        q, m = s.joints(want[:, :2], want[:, 2], elbow=elbow)
+        t = geom.pen_tip(q[k == "draw"], s.pen)[1]
+        if np.abs(t - s.tilt_at(base)).max() > TILT_DRIFT + 1.5:
+            raise Refused(f"too long towards or away from the arm for a brush: the pen's angle would go from {t.min():.0f} to {t.max():.0f} deg")
+    else:
+        q, m = s.joints(want[:, :2], want[:, 2])
     if not (m > MARGIN).all():
         i = int(np.nanargmin(np.nan_to_num(m, nan=-99)))
         raise Refused(f"out of reach: {'no arm pose' if np.isnan(m[i]) else f'{m[i]:.1f} deg from a joint limit'} at page "
@@ -215,8 +329,15 @@ def plan(ctrl, s: Setup | None = None, mode="paper", start=None, end=None, speed
     deg = np.concatenate([into, q, out])
     phase = np.array(["in"] * len(into) + names + ["out"] * len(out))
     want = np.concatenate([np.full((len(into), 3), np.nan), want, np.full((len(out), 3), np.nan)])
-    tr = Traj(np.arange(len(deg)) / RATE, deg, geom.raw(deg), phase, want, mode, AIR_FLOOR if mode == "air" else -FLOOR, {})
+    tr = Traj(np.arange(len(deg)) / RATE, deg, height_first(deg, s) if brush else geom.raw(deg), phase, want, mode,
+              AIR_FLOOR if mode == "air" else -floor, {})
     inspect(tr, s, m)
+    if brush:
+        tr.pressure = np.clip((base - want[:, 2]) / max(deep, 1e-6), 0, None)
+        tr.aim = s.aim(want[:, :2], want[:, 2])
+        d = tr.phase == "draw"
+        tr.stats.update(deep_mm=deep * 10, top_pressure=float(tr.pressure[d].max()), mean_pressure=float(tr.pressure[d].mean()),
+                        press_cut=cut, tilt=[float(t.min()), float(t.max())])
     return tr
 
 
@@ -287,10 +408,33 @@ def scribbles(n=25, seed=0):
     return np.array(out)
 
 
+def prime():
+    """Brush: three fixed strokes on scrap paper, so that every sheet starts with the same wet, straight tip."""
+    y = np.array([0.3, 0.5, 0.7])[:, None]
+    x = np.linspace(0.25, 0.75, 4)
+    return np.stack([np.c_[x, y[i] + [0, 0.05, -0.05, 0], [0, 1, 1, 0]] for i in range(3)])
+
+
+def ladder():
+    """Brush: ten 24 mm lines side by side, pulled towards the arm: five pressures, each twice, shuffled. Which can
+    be told apart by eye is the number of pressure steps this arm and brush have."""
+    p = np.random.default_rng(0).permutation(np.repeat([0.2, 0.4, 0.6, 0.8, 1.0], 2))
+    x = np.linspace(0.1, 0.9, 10)
+    return np.stack([np.c_[np.full(4, a), np.linspace(0.6, 0.4, 4), [0, b, b, 0]] for a, b in zip(x, p)])
+
+
 def load(what):
-    built = dict(circle=circle, square=square, scribbles=scribbles)
+    """-> strokes (N, 4, 2) or (N, 4, 3), and a dict per stroke from the .json beside the file (or empty ones)
+    and the file's other settings."""
+    built = dict(circle=circle, square=square, scribbles=scribbles, prime=prime, ladder=ladder)
     c = built[what]() if what in built else np.load(what, allow_pickle=False)
-    return c.reshape(-1, 4, 2)
+    c = c.reshape(-1, *c.shape[-2:])
+    info, beside = dict(is_priming=True) if what == "prime" else {}, Path(what).with_suffix(".json")
+    if what not in built and beside.exists():
+        info = json.loads(beside.read_text())
+        if len(info["strokes"]) != len(c):
+            raise SystemExit(f"{beside.name} describes {len(info['strokes'])} strokes, {Path(what).name} has {len(c)}")
+    return c, info.pop("strokes", [dict(label=f"pressure {k[1, 2]:.1f}") if what == "ladder" else {} for k in c]), info
 
 
 def preview(trajs, ctrls, s, path):
@@ -299,7 +443,7 @@ def preview(trajs, ctrls, s, path):
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(1, 3, figsize=(16, 5))
     for c in ctrls:
-        p = bezier(c, 200) * SIZE * 10
+        p = bezier(c[:, :2], 200) * SIZE * 10
         ax[0].plot(*p.T, color="0.75", lw=3)
     for tr in trajs:
         xy, _, _ = s.pen_at(geom.unraw(tr.raw))
@@ -319,22 +463,28 @@ def preview(trajs, ctrls, s, path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=["preview", "air", "paper"])
-    ap.add_argument("strokes", help=".npy of (N, 4, 2), or circle, square, scribbles")
+    ap.add_argument("strokes", help=".npy of (N, 4, 2) or (N, 4, 3), or circle, square, scribbles, ladder, prime. A .json of the same name adds labels, sheets and speed")
     ap.add_argument("--first", type=int, help="only the first N strokes")
-    ap.add_argument("--speed", type=float, default=DRAW_MM_S, help="mm/s on the paper")
+    ap.add_argument("--speed", type=float, default=DRAW_MM_S, help="mm/s on the paper (a stroke's own speed in the .json wins)")
+    ap.add_argument("--sheet", type=int, nargs="+", help="only these sheets of a session")
+    ap.add_argument("--no-hold", action="store_true", help="brush: do not correct the height from the encoders while drawing")
     ap.add_argument("--press", type=float, default=PRESS, help="cm below first touch")
     ap.add_argument("--no-photo", action="store_true")
     ap.add_argument("--bar", type=float, default=100.0, help="measured length of the sheet's 100 mm bar")
     ap.add_argument("--out", default=str(HERE / "out"))
     ap.add_argument("--i-may-move-the-arm", action="store_true", help="only with Felix's go-ahead, somebody at the table")
     a = ap.parse_args()
-    s, ctrls = Setup.load(), load(a.strokes)[:a.first]
+    s, (ctrls, labels, info) = Setup.load(), load(a.strokes)
+    pick = [i for i, m in enumerate(labels) if not a.sheet or m.get("sheet") in a.sheet][:a.first]
+    if not pick:
+        sys.exit("No strokes on those sheets.")
+    ctrls, labels = ctrls[pick], [labels[i] for i in pick]
     if a.mode != "preview" and not a.i_may_move_the_arm:
         sys.exit(f"`{a.mode}` moves the arm. It needs --i-may-move-the-arm, and Felix's go-ahead. Nothing was sent.")
-    trajs, kept = [], []
+    trajs, kept, names = [], [], []
     for i, c in enumerate(ctrls):
         try:
-            trajs.append(plan(c, s, "paper" if a.mode == "preview" else a.mode, speed=a.speed, press=a.press)); kept.append(c)
+            trajs.append(plan(c, s, "paper" if a.mode == "preview" else a.mode, speed=labels[i].get("speed_mm_s", a.speed), press=a.press)); kept.append(c); names.append(labels[i])
         except Refused as e:
             print(f"stroke {i}: refused, {e}")
     if not trajs:
@@ -345,12 +495,17 @@ def main():
     print(f"Pen goals off the wanted line by {np.median(err):.2f} mm (median), {err.max():.2f} mm (worst); joints at least "
           f"{min(x['margin'] for x in st):.1f} deg from a limit; at most {max(x['draw_deg_s'] for x in st):.0f} deg/s drawing, "
           f"{max(x['travel_deg_s'] for x in st):.0f} travelling.")
+    if ctrls.shape[2] == 3:
+        eh = np.concatenate([x["err_h_mm"] for x in st])
+        print(f"Brush: planned height off by at most {eh.max():.2f} mm; lowest goal {min(x['lowest_cm'] for x in st) * 10:.1f} mm; "
+              f"pen angle {min(x['tilt'][0] for x in st):.0f} to {max(x['tilt'][1] for x in st):.0f} deg. Pressure over the strokes: "
+              f"{np.mean([x['mean_pressure'] for x in st]):.2f} on average, cut by {np.mean([x['press_cut'] for x in st]):.2f} (worst stroke {max(x['press_cut'] for x in st):.2f}) to keep the bristles trailing.")
     if a.mode == "preview":
         Path(a.out).mkdir(exist_ok=True)
         preview(trajs, kept, s, Path(a.out) / "preview.png"); print(f"Picture: {a.out}/preview.png")
         return
     import rig
-    rig.run(trajs, s, a)
+    rig.run(trajs, s, a, kept, names, info)
 
 
 if __name__ == "__main__":

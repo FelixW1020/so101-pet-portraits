@@ -1,0 +1,301 @@
+{
+ "strokes": [
+  {
+   "label": "circle0",
+   "sheet": 1,
+   "kind": "circle",
+   "order": 0,
+   "speed_mm_s": 12.0,
+   "length_mm": 47.1,
+   "direction_deg": 315
+  },
+  {
+   "label": "circle1",
+   "sheet": 1,
+   "kind": "circle",
+   "order": 1,
+   "speed_mm_s": 12.0,
+   "length_mm": 47.1,
+   "direction_deg": 45
+  },
+  {
+   "label": "circle2",
+   "sheet": 1,
+   "kind": "circle",
+   "order": 2,
+   "speed_mm_s": 12.0,
+   "length_mm": 47.1,
+   "direction_deg": 135
+  },
+  {
+   "label": "circle3",
+   "sheet": 1,
+   "kind": "circle",
+   "order": 3,
+   "speed_mm_s": 12.0,
+   "length_mm": 47.1,
+   "direction_deg": 225
+  },
+  {
+   "label": "square0",
+   "sheet": 1,
+   "kind": "square",
+   "order": 4,
+   "speed_mm_s": 12.0,
+   "length_mm": 84.0,
+   "direction_deg": 0
+  },
+  {
+   "label": "square1",
+   "sheet": 1,
+   "kind": "square",
+   "order": 5,
+   "speed_mm_s": 12.0,
+   "length_mm": 84.0,
+   "direction_deg": 90
+  },
+  {
+   "label": "square2",
+   "sheet": 1,
+   "kind": "square",
+   "order": 6,
+   "speed_mm_s": 12.0,
+   "length_mm": 84.0,
+   "direction_deg": 180
+  },
+  {
+   "label": "square3",
+   "sheet": 1,
+   "kind": "square",
+   "order": 7,
+   "speed_mm_s": 12.0,
+   "length_mm": 84.0,
+   "direction_deg": 270
+  },
+  {
+   "label": "scribble0",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 8,
+   "speed_mm_s": 12.0,
+   "length_mm": 20.6,
+   "direction_deg": 33
+  },
+  {
+   "label": "scribble1",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 9,
+   "speed_mm_s": 12.0,
+   "length_mm": 5.8,
+   "direction_deg": 209
+  },
+  {
+   "label": "scribble2",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 10,
+   "speed_mm_s": 12.0,
+   "length_mm": 19.5,
+   "direction_deg": 206
+  },
+  {
+   "label": "scribble3",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 11,
+   "speed_mm_s": 12.0,
+   "length_mm": 19.5,
+   "direction_deg": 84
+  },
+  {
+   "label": "scribble4",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 12,
+   "speed_mm_s": 12.0,
+   "length_mm": 18.3,
+   "direction_deg": 354
+  },
+  {
+   "label": "scribble5",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 13,
+   "speed_mm_s": 12.0,
+   "length_mm": 16.9,
+   "direction_deg": 135
+  },
+  {
+   "label": "scribble6",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 14,
+   "speed_mm_s": 12.0,
+   "length_mm": 9.3,
+   "direction_deg": 314
+  },
+  {
+   "label": "scribble7",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 15,
+   "speed_mm_s": 12.0,
+   "length_mm": 12.4,
+   "direction_deg": 73
+  },
+  {
+   "label": "scribble8",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 16,
+   "speed_mm_s": 12.0,
+   "length_mm": 16.0,
+   "direction_deg": 37
+  },
+  {
+   "label": "scribble9",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 17,
+   "speed_mm_s": 12.0,
+   "length_mm": 7.6,
+   "direction_deg": 294
+  },
+  {
+   "label": "scribble10",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 18,
+   "speed_mm_s": 12.0,
+   "length_mm": 18.1,
+   "direction_deg": 340
+  },
+  {
+   "label": "scribble11",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 19,
+   "speed_mm_s": 12.0,
+   "length_mm": 37.5,
+   "direction_deg": 228
+  },
+  {
+   "label": "scribble12",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 20,
+   "speed_mm_s": 12.0,
+   "length_mm": 15.6,
+   "direction_deg": 302
+  },
+  {
+   "label": "scribble13",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 21,
+   "speed_mm_s": 12.0,
+   "length_mm": 5.3,
+   "direction_deg": 227
+  },
+  {
+   "label": "scribble14",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 22,
+   "speed_mm_s": 12.0,
+   "length_mm": 33.3,
+   "direction_deg": 313
+  },
+  {
+   "label": "scribble15",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 23,
+   "speed_mm_s": 12.0,
+   "length_mm": 5.7,
+   "direction_deg": 254
+  },
+  {
+   "label": "scribble16",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 24,
+   "speed_mm_s": 12.0,
+   "length_mm": 14.0,
+   "direction_deg": 202
+  },
+  {
+   "label": "scribble17",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 25,
+   "speed_mm_s": 12.0,
+   "length_mm": 23.7,
+   "direction_deg": 297
+  },
+  {
+   "label": "scribble18",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 26,
+   "speed_mm_s": 12.0,
+   "length_mm": 33.6,
+   "direction_deg": 178
+  },
+  {
+   "label": "scribble19",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 27,
+   "speed_mm_s": 12.0,
+   "length_mm": 43.2,
+   "direction_deg": 156
+  },
+  {
+   "label": "scribble20",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 28,
+   "speed_mm_s": 12.0,
+   "length_mm": 15.5,
+   "direction_deg": 301
+  },
+  {
+   "label": "scribble21",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 29,
+   "speed_mm_s": 12.0,
+   "length_mm": 5.7,
+   "direction_deg": 47
+  },
+  {
+   "label": "scribble22",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 30,
+   "speed_mm_s": 12.0,
+   "length_mm": 39.5,
+   "direction_deg": 58
+  },
+  {
+   "label": "scribble23",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 31,
+   "speed_mm_s": 12.0,
+   "length_mm": 15.9,
+   "direction_deg": 31
+  },
+  {
+   "label": "scribble24",
+   "sheet": 2,
+   "kind": "scribble",
+   "order": 32,
+   "speed_mm_s": 12.0,
+   "length_mm": 35.7,
+   "direction_deg": 192
+  }
+ ]
+}

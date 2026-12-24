@@ -4,9 +4,13 @@
     $PY check.py random               # 2000 of sim.random_strokes
     $PY check.py servo                # where the pen would really go, with this arm's measured lag and play
     $PY check.py rig                  # the code that drives the arm, against a pretend arm (stops included)
+    $PY check.py brush                # brush strokes on paper: planned height, floor, taper, the session's 96 strokes
+    $PY check.py log out/RUN          # a real run: pressure and place as the encoders saw them, against the plan
+    $PY check.py height [sheets]      # sheets of the brush session on the pretend arm: how well the pressure is kept
 """
 from __future__ import annotations
 
+import json
 import sys
 import time
 from collections import Counter
@@ -125,9 +129,10 @@ class Clock:
 class PretendBus:
     """Servos that trail, have play and sag; paper at a tilted height; a pen that gives a little.
     `pen_really` may differ from setup.json, as a badly measured marker would."""
-    def __init__(self, clock, s, start, sag=(0.0, 1.8, 2.0, 0.0), paper=(-0.25, 0.1, -0.15), pen_really=None):
+    def __init__(self, clock, s, start, sag=(0.0, 1.8, 2.0, 0.0), paper=(-0.25, 0.1, -0.15), pen_really=None, play=PLAY["small"], stick=1.0):
         self.c, self.s, self.sagdeg, self.paper = clock, s, np.array(sag), paper
         self.pen = pen_really or s.pen
+        self.play, self.stick, self.moving = np.array(play), stick, np.zeros(4, bool)     # stick: times the play before it starts to move
         self.goal = {j: int(v) for j, v in zip(geom.kin.ARM, start)} | {"gripper": 1320}
         self.x = geom.unraw(start)[:4].astype(float); self.y = self.x.copy()
         self.box = None          # (page x0, y0, x1, y1, height cm): something in the way
@@ -142,7 +147,9 @@ class PretendBus:
         g = geom.unraw(self.g5())[:4]
         for _ in range(n):
             self.x = self.x + (1 - np.exp(-dt / n / LAG)) * (g - self.x)
-            y = np.clip(self.y, self.x - PLAY["small"], self.x + PLAY["small"])
+            off = np.abs(self.x - self.y)
+            self.moving = np.where(self.moving, off > self.play * 0.999, off > self.play * self.stick)
+            y = np.where(self.moving, np.clip(self.y, self.x - self.play, self.x + self.play), self.y)
             if self.stuck is not None:
                 y[self.stuck] = self.y[self.stuck]
             self.y = y
@@ -179,8 +186,8 @@ class PretendBus:
         raise AssertionError(what)
 
 
-def rig_check():
-    import copy
+def pretend():
+    """-> rig module, the real setup, fresh(...) that makes a Rig on a pretend arm, person(bus) who types for `touch`."""
     import tempfile
     import page
     import rig as R
@@ -188,8 +195,8 @@ def rig_check():
     page.SETUP = Path(tempfile.mkdtemp()) / "setup.json"       # from here on: never the real one
     m = R.gd_arm()
 
-    def fresh(**kw):
-        s = Setup(fwd=REAL.fwd, tilt=REAL.tilt, lean=REAL.lean, pen=list(REAL.pen), pen_measured="pretend")
+    def fresh(soft=0.0, **kw):
+        s = Setup(fwd=REAL.fwd, tilt=REAL.tilt, lean=REAL.lean, pen=list(REAL.pen), pen_measured="pretend", soft=soft, deep=REAL.deep)
         clock = Clock()
         arm = m.Arm.__new__(m.Arm)
         arm.bus = PretendBus(clock, s, geom.raw(draw.photo_pose(s)[None])[0], **kw); arm.goal = dict(arm.bus.goal)
@@ -203,7 +210,13 @@ def rig_check():
             bus.sync_read("Present_Position")
             return "t" if bus.touching else ""
         return ask
+    return R, REAL, fresh, person
 
+
+def rig_check():
+    import copy
+    R, REAL, fresh, person = pretend()
+    m = R.gd_arm()
     quiet = lambda *a, **k: None
     ok = lambda name, good, more="": print(f"  {'pass' if good else 'FAIL'}  {name}  {more}")
 
@@ -223,7 +236,7 @@ def rig_check():
     b.deepest = 9; on = {"draw": [], "travel": []}
     old = r.follow
 
-    def spy(raw, phase, floor, watch=True):
+    def spy(raw, phase, floor, watch=True, tr=None):
         ends = []
         real = r.send
 
@@ -231,7 +244,7 @@ def rig_check():
             real(g, f); tip = b.tip(); ends.append(b.ground(tip) - tip[2])
         r.send = send
         try:
-            old(raw, phase, floor, watch)
+            old(raw, phase, floor, watch, tr)
         finally:
             r.send = real
         e, p = np.array(ends), np.array(phase)
@@ -276,6 +289,25 @@ def rig_check():
     ok("marker 15 mm shorter than measured", res == "stopped", "stops at the floor instead of going on down")
     r, b = fresh(pen_really=[REAL.pen[0] + 1.0, 0, 0]); r.touch(person(b), say=quiet)
     ok("marker 10 mm longer than measured", b.deepest > -0.3, f"deepest press {-b.deepest * 10:.1f} mm")
+    # brush: the wrong tool, a brush seen too deep, and air mode after the touch (what the first session measures)
+    r, b = fresh(); r.touch(person(b), say=quiet); one = draw.prime()[0]
+    ok("brush stroke refused with a marker in the jaws", R.guarded(r, lambda: r.stroke(draw.plan(one, r.s))) == "stopped")
+    r, b = fresh(soft=1.5); r.touch(person(b), say=quiet); r.s.paper_m[0] += 0.4; r.hold = False; b.deepest = 9
+    ok("brush seen 4 mm too deep", R.guarded(r, lambda: r.stroke(draw.plan(one, r.s))) == "stopped", f"stopped {-b.deepest * 10:.1f} mm deep")
+    r, b = fresh(soft=1.5); r.touch(person(b), say=quiet); tr = draw.plan(one, r.s, "air"); r.goto(tr.deg[0], "back"); b.deepest = 9; r.stroke(tr)
+    p, seen = R.along(one, tr, r.rows, r.s)
+    ok("air: a brush stroke 3 cm up, steered and measured", b.deepest > 2.4 and np.abs(seen - p)[1:-1, 2].max() < 0.5, f"height off by {np.sqrt(((seen - p)[:, 2] ** 2).mean()) * 3:.2f} mm rms, lowest {b.deepest * 10:.0f} mm above the paper")
+    # prompts: stop between sheets, and the ladder and priming strokes, which have no sheets
+    import tempfile
+    for what, n in (("session/brush.npy", 12), ("ladder", 10), ("prime", 3)):
+        r, b = fresh(soft=1.5); r.touch(person(b), say=quiet); asked = []
+        c, info, extra = draw.load(str(HERE / what) if "/" in what else what)
+        book = R.Book(Path(tempfile.mkdtemp()), r.s, extra); some = slice(0, 14)
+
+        def answer(t):
+            asked.append(t); return "stop" if t.startswith("SHEET 2") else ""
+        res = R.guarded(r, lambda: R.session(r, [draw.plan(k, r.s) for k in c[some]], c[some], info[some], extra, book, ask=answer, say=quiet))
+        ok(f"session on {what}", res is None and len(book.strokes) == n, f"{n} strokes; asked: " + " / ".join(asked))
     # 9. the way from the handoff pose, and pointing at the crosses
     r, b = fresh(); f, l, h, p = m.HANDOFF
     r.goto(np.r_[geom.kin.solve(f, l, h, p), geom.ROLL], "handoff"); r.goto(draw.photo_pose(r.s), "back")
@@ -285,6 +317,130 @@ def rig_check():
         miss = b.tip()[:2] - r.s.to_table(np.array(CROSSES[name]) / 120 + 0.5)
         ok(f"point {name}", np.abs(miss).max() < 0.3, f"tip {np.abs(miss).max() * 10:.1f} mm off, {(b.tip()[2] - b.ground(b.tip())) * 10:.0f} mm above the paper")
         r.up(1.5)
+
+
+def brush_check(n=600):
+    ok = lambda name, good, more="": print(f"  {'pass' if good else 'FAIL'}  {name}  {more}")
+    s = Setup.load(); rng = np.random.default_rng(0)
+    c = np.load(SKETCH, allow_pickle=False).reshape(-1, 4, 2).astype(float)
+    c = c[rng.choice(len(c), n, replace=False)]
+    c = np.concatenate([c, rng.uniform(0, 1, (n, 4, 1))], 2)
+    st, why, slope, ends = [], Counter(), [], []
+    for k in c:
+        try:
+            t = draw.plan(k, s)
+        except draw.Refused as e:
+            why[str(e).split(":")[0]] += 1; continue
+        d = t.phase == "draw"
+        w = t.want[d]; go = np.linalg.norm(np.diff(w[:, :2], axis=0), axis=1) * SIZE * 10; dz = -np.diff(w[:, 2]) * 10
+        slope.append((dz - draw.PRESS_IN * go).max()); slope.append((-dz - draw.PRESS_OUT * go).max()); ends.append(np.abs(w[[0, -1], 2]).max())
+        st.append(t.stats)
+    eh = np.concatenate([x["err_h_mm"] for x in st])
+    print(f"{n} real sketch strokes with random pressure: {len(st)} planned, refused {dict(why) or 'none'}")
+    ok("planned height within 0.3 mm", eh.max() < 0.3, f"median / 95% / worst {np.percentile(eh, 50):.2f} / {np.percentile(eh, 95):.2f} / {eh.max():.2f} mm")
+    low = min(x["lowest_cm"] for x in st) * 10; floor = draw.brush_floor(s, s.deep) * 10
+    ok("floor", low > -floor, f"lowest goal {low:.1f} mm, floor -{floor:.1f}")
+    ok("bristles trail: deeper and higher only while moving", max(slope) < 0.06 and max(ends) < 0.1, f"over the slopes by at most {max(slope):.2f} mm a tick; first and last depth at most {max(ends) * 10:.2f} mm")
+    cut = np.array([x["press_cut"] for x in st])
+    print(f"        the taper costs {cut.mean():.2f} of pressure on average, up to {cut.max():.2f}: sketch strokes are short")
+    c, info, extra = draw.load(str(HERE / "session/brush.npy"))
+    import session_strokes as SS
+    near = min(SS.far(c[i], c[j]) for i in range(len(c)) for j in range(i) if info[i]["sheet"] == info[j]["sheet"])
+    ok("session: 96 strokes, none within 8 mm of another (middle to middle)", len(c) == 96 and near >= 8, f"nearest {near:.1f} mm")
+    by = {m["label"]: (c[i], m) for i, m in enumerate(info)}
+    same = max(np.ptp((by[l][0] - by[l[:-1] + "2"][0])[:, k]) for l in by if l.endswith(".1") for k in range(3))
+    ok("session: both copies the same shape and pressure, in the same row", same < 1e-9 and all(by[l][1]["row"] == by[l[:-1] + "2"][1]["row"] for l in by if l.endswith(".1")))
+    B = [(by[f"B{b}.1"][1]["after"], by[f"B{b}.2"][1]["after"]) for b in range(24)]
+    ok("session: both B's of a block follow the same A", all(x[0][:-2] == x[1][:-2] for x in B))
+    for bad, text in ((np.c_[c[0][:, :2], [0, 1.2, 1, 0]], "pressure 1.2"),):
+        try:
+            draw.plan(bad, s); ok("refuses " + text, False)
+        except draw.Refused:
+            ok("refuses " + text, True)
+    s.soft = 0.6
+    try:
+        draw.plan(c[0], s); ok("refuses a 6 mm soft tip", False)
+    except draw.Refused:
+        ok("refuses a 6 mm soft tip", True)
+
+
+# Half the play (deg), as three different fits of the old recordings give it: the big one sits in the elbow or the shoulder
+GUESSES = {"elbow 1": (0.2, 0.3, 0.95, 0.4), "elbow 2": (0.2, 0.1, 1.15, 0.45), "shoulder": (0.2, 0.95, 0.1, 0.45)}
+
+
+def height_check(sheets=2):
+    """The session on the pretend arm, through the same code that will drive the real one."""
+    import tempfile
+    R, REAL, fresh, person = pretend()
+    c, info, extra = draw.load(str(HERE / "session/brush.npy"))
+    c, info = c[:12 * sheets], info[:12 * sheets]
+
+    class Eye:                                              # a camera that sees blank paper
+        def page(self, path):
+            return np.full((224, 224), 0.9, np.float32), "pretend photo"
+    keep = None
+    for name, play in GUESSES.items():
+        for hold in (True, False):
+            r, b = fresh(soft=1.5, play=play, stick=1.3)
+            off = r.touch(person(b), say=lambda *a: None)
+            r.hold, b.deepest, real, true = hold, 9.0, r.follow, []
+
+            def spy(raw, phase, floor, watch=True, tr=None, send=r.send):
+                got = []
+
+                def also(g, f):
+                    send(g, f); t = b.tip(); got.append((b.ground(t) - t[2], *r.s.to_page(t[:2])))
+                r.send = also
+                try:
+                    real(raw, phase, floor, watch, tr)
+                finally:
+                    r.send = send
+                if tr is not None:
+                    got, k = np.array(got), np.where(tr.phase == "draw")[0]; k = k[k + R.TRAIL < len(got)]
+                    path = tr.want[k, :2]
+                    side = np.sqrt((((got[k + R.TRAIL, None, 1:] - path[None]) * SIZE * 10) ** 2).sum(-1)).min(1)
+                    true.append((got[k + R.TRAIL, 0] * 10, -tr.want[k, 2] * 10, side))
+            r.follow = spy
+            plans = [draw.plan(k, r.s, speed=i["speed_mm_s"]) for k, i in zip(c, info)]
+            book = R.Book(Path(tempfile.mkdtemp()), r.s, dict(extra, mode="paper", hold=hold))
+            res = R.guarded(r, lambda: R.session(r, plans, list(c), info, extra, book, Eye(), ask=lambda t: r.clock.sleep(6.0) or "", say=lambda *a: None))
+            if not (book.out / "session.npz").exists():
+                print(f"play mostly in {name:8s}, {'steered by the encoders' if hold else 'goals only            '}: STOPPED in the first strokes, too deep"); continue
+            z = dict(np.load(book.out / "session.npz", allow_pickle=False)); n = len(z["label"])
+            true = [x for i, x in enumerate(true) if i % 15 >= 3][:n]                        # without the priming strokes
+            e = np.concatenate([a - w for a, w, _ in true]); side = np.concatenate([x[2] for x in true]); w = np.concatenate([x[1] for x in true])
+            rs = lambda y: np.interp(np.linspace(0, 1, 40), np.linspace(0, 1, len(y)), y)
+            lab = {str(l): rs(true[i][0]) for i, l in enumerate(z["label"])}
+            pair = [np.sqrt(np.mean((lab[l] - lab[l[:-1] + "2"]) ** 2)) for l in lab if l.endswith(".1") and l[:-1] + "2" in lab]
+            M = np.array([[rs(true[i][0] - true[i][1]) for i, l in enumerate(z["label"]) if str(l) == n] for n in lab]); M = {n: m[0] for n, m in zip(lab, M) if len(m)}
+            both = [(M[l], M[l[:-1] + "2"]) for l in lab if l.endswith(".1") and l[:-1] + "2" in lab]
+            shared = sum((x * y).mean() for x, y in both) / sum(((x ** 2 + y ** 2) / 2).mean() for x, y in both)
+            slope = np.polyfit(w, w + e, 1)[0]
+            g = z["gap"]; first = np.array([i["after"] == "priming" for i in info[:n]])
+            print(f"play mostly in {name:8s}, {'steered by the encoders' if hold else 'goals only            '}: {'STOPPED after ' + str(n) + ' strokes; ' if res == 'stopped' else ''}depth off by {np.sqrt((e ** 2).mean()):.2f} mm rms "
+                  f"({np.percentile(e, 5):+.1f} to {np.percentile(e, 95):+.1f}), bias {e.mean():+.2f}; 1 mm asked gives {slope:.2f}; two copies differ by {np.median(pair):.2f} mm (worst {max(pair):.2f}), {100 * shared:.0f}% of the error is the same in both; "
+                  f"beside the line {np.median(side):.2f} median, {np.percentile(side, 95):.2f} at 95%; no contact {100 * ((w > 0.3) & (w + e < 0)).sum() / (w > 0.3).sum():.0f}% ; deepest {np.max(w + e):.1f} mm; "
+                  f"steps told apart in 3 mm: {1 + 3 / (2.8 * e.std()):.1f}; gaps {g[~first].min():.2f}-{g[~first].max():.2f} s, after priming {g[first].min():.0f}-{g[first].max():.0f}")
+            keep = book
+    book = keep or book
+    log = json.loads((book.out / "log.json").read_text()); k = log["strokes"][1]
+    print("log.json:", {a: (v if np.isscalar(v) or v is None else f"{len(v)} rows") for a, v in k.items()}, f"{(book.out / 'log.json').stat().st_size / 1e6:.1f} MB")
+    print("session.npz:", {a: (v.dtype.str, v.shape) for a, v in z.items()})
+
+
+def log_check(run):
+    log = json.loads((Path(run) / "log.json").read_text()); deep = log["setup"]["deep"] * 10
+    num = lambda x: np.array([[np.nan if v is None else v for v in p] for p in x], float)
+    err, by = [], {}
+    for k in log["strokes"]:
+        p, m = num(k["planned_xyp"]), num(k["measured_xyp"])
+        e = (m - p) * [SIZE * 10, SIZE * 10, deep]; err.append(e); by[k["label"]] = m[:, 2] * deep
+        print(f"{k['order']:3d} {k['label']:12s} {'' if k['seconds_since_previous'] is None else format(k['seconds_since_previous'], '.1f') + ' s'}  depth off {np.sqrt(np.nanmean(e[:, 2] ** 2)):.2f} mm rms, "
+              f"{np.nanmean(e[:, 2]):+.2f} on average; place off {np.nanmedian(np.hypot(e[:, 0], e[:, 1])):.2f} mm; loop late {k['loop_late_s'] * 1000:.0f} ms")
+    e = np.concatenate(err); sd = np.nanstd(e[:, 2])
+    pairs = [np.sqrt(np.nanmean((by[l] - by[l[:-1] + "2"]) ** 2)) for l in by if l.endswith(".1") and l[:-1] + "2" in by]
+    print(f"All: depth off by {np.sqrt(np.nanmean(e[:, 2] ** 2)):.2f} mm rms, {np.nanmean(e[:, 2]):+.2f} on average. Steps told apart in {deep:.0f} mm: {1 + deep / (2.8 * sd):.1f}."
+          + (f" Two copies of a stroke differ by {np.median(pairs):.2f} mm (worst {max(pairs):.2f})." if pairs else ""))
 
 
 if __name__ == "__main__":
@@ -298,3 +454,11 @@ if __name__ == "__main__":
         servo_check()
     elif what == "rig":
         rig_check()
+    elif what == "brush":
+        brush_check()
+    elif what == "log":
+        log_check(sys.argv[2])
+    elif what == "height":
+        height_check(int(sys.argv[2]) if len(sys.argv) > 2 else 2)
+    else:
+        sys.exit(f"no check called {what!r}: sketch, random, servo, rig, brush, log, height")

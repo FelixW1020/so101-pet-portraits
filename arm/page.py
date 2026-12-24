@@ -42,9 +42,12 @@ class Setup:
     tilt: float = 70.0           # pen angle below level while drawing (90 = straight down)
     lean: float = 3.0            # deg the pen leans back per cm of lift above the paper: gives the wrist room
     pen: list = field(default_factory=lambda: list(geom.PEN))
+    soft: float = 0.0            # brush: length of the soft tip past the hard part that holds it (0 = not measured)
+    deep: float = 0.3            # brush: cm of press below first touch at pressure 1
     camera: list = field(default_factory=lambda: [38.0, 78.0])   # deg it looks down, cm from the page's middle
     pen_measured: str = ""       # when the pen was measured ("" = never)
     paper_z: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # goal height of the tip at first touch:
+    paper_m: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # the same plane as the encoders saw it
     paper_measured: str = ""     #   z = a + b*x + c*y over the page (from rig.py touch); "" = never measured
     trim: list = field(default_factory=lambda: [[0.0] * 3 for _ in range(3)])  # cm to add to goals (fwd, left, up),
     #                                each a + b*x + c*y over the page: cancels the sag the encoders showed
@@ -76,8 +79,16 @@ class Setup:
         back at that moment (with the lean stopping at the paper, the elbow did: 1 deg, its gear play)."""
         return self.tilt - self.lean * np.asarray(h, float)
 
-    def joints(self, xy, h, trim=True):
-        """Page points (N,2) and heights above the paper (cm; negative = pressing) -> joint degrees (N,5), margin (N,)."""
+    def aim(self, xy, h):
+        """Where the encoders should see the tip when it is at `xy`, h cm above the paper: (N, 4) cm forward, left,
+        up, and the pen's angle. rig.py steers brush strokes by it."""
+        xy = np.atleast_2d(np.asarray(xy, float))
+        m = np.asarray(self.paper_m)
+        return np.concatenate([self.to_table(xy), (m[0] + xy @ m[1:] + h)[:, None], self.tilt_at(h)[:, None]], 1)
+
+    def joints(self, xy, h, trim=True, elbow=None):
+        """Page points (N,2) and heights above the paper (cm; negative = pressing) -> joint degrees (N,5), margin (N,).
+        elbow: keep it at these degrees instead of keeping the pen's angle."""
         xy = np.atleast_2d(np.asarray(xy, float))
         h = np.broadcast_to(np.asarray(h, float), (len(xy),))
         p = np.concatenate([self.to_table(xy), (self.plane(xy) + h)[:, None]], 1)
@@ -87,7 +98,7 @@ class Setup:
             if self.paper_measured:       # the touch heights were measured with the sag in them already
                 off[:, 2] = 0
             p = p + off
-        return geom.solve(p, self.tilt_at(h), self.pen)
+        return geom.solve(p, self.tilt_at(h), self.pen) if elbow is None else geom.solve_still(p, elbow, self.tilt_at(h), self.pen)
 
     def pen_at(self, deg5):
         """Joint degrees -> (page xy, height above the paper cm, tilt deg), without sag or trim."""
@@ -167,6 +178,8 @@ def main():
     ap.add_argument("--search", action="store_true")
     ap.add_argument("--out", type=float, help="cm the writing tip sticks out past the closed fingertips")
     ap.add_argument("--pen", type=float, help="the same, MEASURED with a ruler on the marker as it sits in the jaws")
+    ap.add_argument("--soft", type=float, help="brush: cm of soft tip past its hard holder, MEASURED (0 = a marker is in the jaws)")
+    ap.add_argument("--deep", type=float, help="brush: cm of press at pressure 1")
     ap.add_argument("--camera", type=float, nargs=2, metavar=("DEG", "CM"), help="how steeply the camera looks down and how far it is "
                     "(photo.py prints both): the arm's photo pose depends on it")
     ap.add_argument("--save", action="store_true")
@@ -174,6 +187,8 @@ def main():
     s = Setup.load()
     if a.pen or a.out:
         s.pen, s.pen_measured = [a.pen or a.out, *s.pen[1:]], time.strftime("%Y-%m-%d %H:%M") if a.pen else ""
+    new_tip = a.soft is not None and a.soft != s.soft
+    s.soft, s.deep = (s.soft if a.soft is None else a.soft), (s.deep if a.deep is None else a.deep)
     if a.camera:
         s.camera = list(a.camera)
     if a.search:
@@ -186,9 +201,15 @@ def main():
     print(f"Worst joint margin {m:.1f} deg ({joint}) drawing, {check(s, hmax=4.5)[0]:.1f} deg in air mode; jaws at least {jaws:.1f} cm up.")
     print(f"The sheet's near edge is {d1:.1f} cm and its far edge {d2:.1f} cm from the axis.")
     print("One motor unit moves the pen by up to " + ", ".join(f"{v:.2f} mm ({j})" for j, v in zip(geom.kin.ARM, step_size(s))))
+    if s.soft:
+        import draw
+        try:
+            print(f"Brush: soft tip {s.soft * 10:.0f} mm, deepest press {s.deep * 10:.1f} mm, no goal lower than {draw.brush_floor(s, s.deep) * 10:.1f} mm under first touch.")
+        except draw.Refused as e:
+            sys.exit(f"Not saved: {e}")
     if a.save:
-        if a.search or a.pen or a.out:                     # a new pen or placement voids the measured heights
-            s.paper_z, s.paper_measured, s.trim = [0.0] * 3, "", Setup().trim
+        if a.search or a.pen or a.out or new_tip:                     # a new pen or placement voids the measured heights
+            s.paper_z, s.paper_m, s.paper_measured, s.trim = [0.0] * 3, [0.0] * 3, "", Setup().trim
         s.save()
         print(f"Saved {SETUP}")
 
