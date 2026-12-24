@@ -285,6 +285,9 @@ def test():
         time.sleep(0.6); scr = Screen(f"http://127.0.0.1:{port}")
         subprocess.run(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={tmp / 'chrome'}", "--no-first-run",
                         "--force-device-scale-factor=2", "--window-size=1180,820", "--virtual-time-budget=6000", f"--screenshot={tmp / 'page.png'}", f"http://127.0.0.1:{port}/#selftest"], check=True, capture_output=True, timeout=40)
+        sys.path.insert(0, str(HERE.parent / "ipad")); import make_page
+        pads = scr._get("/pads")
+        ok("the page served is the newest, and tells its size", make_page.page == (HERE.parent / "ipad/index.html").read_text() and len(pads) == 1 and [pads[0]["w"], pads[0]["h"]] == [1180, 820] and pads[0]["ready"], str(pads))
         im = cv2.imread(str(tmp / "page.png")); k = im.shape[1] / 1180 * 132 / 25.4; mid = np.array([im.shape[1], im.shape[0]]) / 2
         found = photo.find_tags(im, TAGS)
         far = [np.abs((c.mean(0) - mid) / k - TAGS[i]).max() for i, c in found.items()]

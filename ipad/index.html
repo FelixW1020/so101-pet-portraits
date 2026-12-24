@@ -89,7 +89,7 @@ function up(e) {
 const report = () => post([{ type: "screen", w: innerWidth, h: innerHeight, dpr: devicePixelRatio, px_per_mm: PXMM, full: !!(document.fullscreenElement || document.webkitFullscreenElement) }]);
 async function poll() {
   try {
-    const s = await (await fetch(`/state?page=${PAGE_ID}&ready=${document.getElementById("go") ? 0 : 1}&visible=${document.visibilityState === "visible" ? 1 : 0}`, { cache: "no-store" })).json();
+    const s = await (await fetch(`/state?page=${PAGE_ID}&ready=${document.getElementById("go") ? 0 : 1}&visible=${document.visibilityState === "visible" ? 1 : 0}&w=${innerWidth}&h=${innerHeight}`, { cache: "no-store" })).json();
     if (JSON.stringify(s) !== JSON.stringify(state)) {
       if (s.clear !== state.clear) { strokes = []; live.clear(); }
       state = s; redraw(); post([{ type: "shows", ...s }]);
