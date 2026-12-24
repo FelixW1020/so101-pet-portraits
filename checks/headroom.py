@@ -1,6 +1,6 @@
 # headroom on real sketches, geometry only, CPU. ARM_PLAY decides the gear play.
 import sys, os, time, torch, numpy as np
-sys.path.insert(0, "/Users/felixwang1020/so101/projects/pet_portraits")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sim
 from renderer_model import *
 from learn_sim import Extra, line, to_line

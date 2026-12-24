@@ -49,7 +49,7 @@ Classes, counted from the archive listing:
 - **Test (85 other classes, 16,990 sketches, 200 each; mermaid has 190).** Animals: ant, bee, butterfly, camel, cow, deer, dolphin, duck, elephant, flamingo, giraffe, kangaroo, lion, lobster, octopus, parrot, pig, shark, sheep, spider, squirrel, tiger, whale, zebra.
 - So the paper's "35,000 pairs, 100 classes, 32 curves" holds. Cats and dogs: 1,200 each. No hamster, guinea pig, lizard, snake or turtle.
 
-What the pictures showed (`artist/samples.png`): strokes sit on the photos in all 12 samples.
+What the pictures showed (`artist/samples.png`, not published: the dataset states no licence): strokes sit on the photos in all 12 samples.
 The backgrounds are plain studio backdrops or empty landscapes, not white as the captions say.
 Close-up faces draw well. Small full-body animals get a cramped, scribbled face.
 
@@ -98,7 +98,7 @@ Measured on 100 cats and 100 dogs:
 
 ## 4. Smoke test on the Mac
 
-8 samples, 2,000 steps, batch 16, about 7 minutes. Picture: `artist/smoke_test.png` (photo, reference, drawing, drawing on the photo).
+8 samples, 2,000 steps, batch 16, about 7 minutes. Picture: `artist/smoke_test.png`, not published for the same reason (photo, reference, drawing, drawing on the photo).
 
 - Drawings land 0.18 mm from their own reference and 3.1 mm from another photo's.
 - This shows that the code learns and follows the photo. It says nothing about pets it has not seen: on a real beagle photo the output is a scribble, as expected.

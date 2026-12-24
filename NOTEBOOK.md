@@ -16,7 +16,7 @@ Every approach tried, including the ones that failed, and what replaced them.
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real. Needed whatever the brush test says.
 - Waiting for Felix: brush pen and printed sheets; yes or no to a GPU for the artist; whether `artist/pressure.py` is wanted.
 - Planner, controls and learning test written (`docs/notes_planner.md`).
-- Not started: anything on the real arm, any GPU rental, any GitHub repo. Each needs Felix's go-ahead.
+- Not started: anything on the real arm, any GPU rental. Each needs Felix's go-ahead.
 
 **Two sessions work here since 23 Dec, 19:08.** Session 59029d: arm/, brush.py, gate.py, memory_test.py, sim.py, model.py,
 train_wm.py, this file and the plan. Session a7eccb: artist/, learn_sim.py, planner.py, renderer_model.py,
@@ -231,7 +231,7 @@ iPad itself reports. The taps also pair the camera with the arm, so afterwards t
 0.77 mm (likely arm, none broken) and 1.09 mm (loose elbow, 5 broken). The sketch comes from ControlSketch, not from our
 artist, which is still untrained. Its licence is not stated: do not publish it.
 
-![dog](docs/img/05_ipad_simulated.png)
+*(The picture is not in the public repository, because it shows a ControlSketch sketch.)*
 
 *What the iPad cannot answer.* A drawn line there has no ink and no memory, so there is nothing for a brush JEPA to learn.
 What is left to learn is the arm, where the plain calibration beat the JEPA in simulation (0.53 against 0.60 mm). What it
@@ -267,8 +267,6 @@ recordings (`hv_base`, `hv_pilot_base`) that this arm probably does that: elbow 
 **Strokes on glass are now steered by the encoders** (as the brush strokes were), press 2 mm instead of 3. Normal arm, hang as
 recorded: line off by 0.24 mm instead of 0.99, deepest 3.5 mm instead of 6.5, no stroke broken or stopped (5 of 16 were stopped before).
 
-![steered dog](docs/img/07_ipad_steered.png)
-
 *Two cautions.* The pretend arm's encoders see every error there is; real ones cannot see the brackets or the pen bend, so the
 real line will be worse. And 0.24 mm leaves even less for a learned model of the arm than the calibration did: if the real arm
 comes near it, JEPA has nothing to add to line drawing.
@@ -276,8 +274,7 @@ comes near it, JEPA has nothing to add to line drawing.
 *Known weakness.* With a loose elbow 3 to 5 of 16 strokes still break where the elbow changes direction. I changed the check to
 report those instead of judging them.
 
-**Third review: one gap, closed** (simulation only). The page can be awake and still not feel the stylus (a sleeping Pencil, a mesh
-tip that lost contact). On glass that does not give, the encoders never see the pen go too low, so nothing stopped the motors before
+**Third review: one gap, closed** (simulation only). The page can be awake and still not register a touch. On glass that does not give, the encoders never see the pen go too low, so nothing stopped the motors before
 the 6 mm floor. Now the arm stops when the goal gets 3 mm ahead of the pen: the motors aim at most 3.7 mm past the glass.
 - *Pretend glass that does not give* (`check.py ipad recorded hard`) showed what the soft one hid: steering cannot reach its height
   there and pushes until its limit. Normal arm, press 1.5 mm: line off by about 0.5 mm, not 0.24, and the motors aim up to 6.5 mm past

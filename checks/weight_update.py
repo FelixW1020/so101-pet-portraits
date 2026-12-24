@@ -1,5 +1,5 @@
 # step 2: z through the JEPA from photos and commands, against calibrations fitted to the same photos
-import sys, os, json; sys.path.insert(0, "/Users/felixwang1020/so101/projects/pet_portraits")
+import sys, os, json; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import torch, sim, time, numpy as np
 from renderer_model import *
 from planner import *

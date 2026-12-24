@@ -3,3 +3,8 @@ runs/
 data/
 *.pt
 arm/out/
+# show ControlSketch photos or sketches, which state no licence: keep them out of the public repository
+artist/samples.png
+artist/smoke_test.png
+docs/img/05_ipad_simulated.png
+docs/img/07_ipad_steered.png
