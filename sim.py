@@ -108,6 +108,7 @@ def render(pts, width, ink, size=224, chunk=13):
     g = (torch.arange(size, device=pts.device) + 0.5) / size
     a, b = pts[:, :-1], pts[:, 1:]
     d = b - a
+    width, ink = width[:, :-1], ink[:, :-1]  # one value per segment
     L2 = (d ** 2).sum(-1).clamp_min(1e-10)
     soft = 0.35 / size
     out = None

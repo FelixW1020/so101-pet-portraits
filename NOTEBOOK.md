@@ -4,9 +4,10 @@ Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (23 Dec 2026)
 - Simulator works (`sim.py`).
-- **The main claim does not hold in simulation.** The JEPA learns (0.78 mm against 2.48 mm for "as
-  commanded"), but a calibration with 14 fitted numbers does as well as a perfect model, and it is
-  done learning after one portrait. Decision needed on what the JEPA should be for (last entry).
+- **Changed to a brush pen (Felix, 23 Dec).** With a marker the JEPA was not needed: a 14-number calibration
+  was as good as a perfect model in simulation. Now: calibration for the arm, JEPA for the brush.
+- **Next is the real brush, before any training.** `gate.py` decides from 48 real strokes whether a formula
+  is enough. The arm agent is adding pressure control and the session (dry run only).
 - Artist code works in a smoke test (`docs/notes_artist.md`); not trained for real.
 - Arm code written and dry-run only (`arm/`, `docs/notes_arm.md`). The arm has not moved.
 - Planner, controls and learning test written (`docs/notes_planner.md`).
@@ -150,6 +151,25 @@ not score them on the new split; retrain first. Found by the planner agent.
 ![error by portrait](docs/img/02_error_by_portrait.png)
 
 The 0.007 mm result is partly circular: the control's play term is the simulator's own equation.
+
+**Brush pen: the decision script comes first (`gate.py`, `brush.py`).** It fits a strong formula (arm
+calibration, gear play, width by pressure and direction, trailing, fading) to real strokes and compares its
+error on unseen strokes with pure chance. Tested on two practice brushes: one that the formula can describe
+and one with memory (bent and splayed bristles, ink running down). They test the script and say nothing
+about a real brush. Four versions:
+
+| version | formula brush, should be NO | memory brush, should be GO | what was wrong |
+|---|---|---|---|
+| 1 | 1.16 x chance | 1.18 x | camera grain on bare paper counted as ink |
+| 2 | 2.59 x | 2.14 x | chance measured on thin strokes, error on heavy ones; formula lacked a y^2 bending term; repeats lined up, predictions not |
+| 3 | 0.98, 0.88 x | 1.57, 1.52 x | tells them apart, but the line at 2 x was too strict |
+| 4 | see below | see below | line moved to 1.25 x, before any real stroke exists |
+
+Version 3 draws every stroke twice in the order A B A B: both B's follow the same stroke, so they differ only
+by chance; the A's follow different strokes, so they also show memory.
+
+Also fixed: `sim.render` crashed unless the number of points minus one was a multiple of `chunk`. Earlier runs
+used sizes that fit; output for those is identical.
 
 ## Not yet verified
 - That the simulator's errors resemble the real arm's.
