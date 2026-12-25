@@ -2,10 +2,11 @@
 
 Every approach tried, including the ones that failed, and what replaced them.
 
-## Where things stand (24 Dec 2026, late evening)
+## Where things stand (25 Dec 2026)
+- **New goal: say an animal, and the arm draws it.** Listening and the whole chain work without the arm; the model is not trained yet. Last entry.
 - **The real arm drew its first whole dog on the real iPad:** 32 strokes, 4 minutes, no stop. Recognisable but boxy: 2.3 mm off the
   nearest wanted line (median), 5.9 mm at worst. Before it one circle, 3.4 mm off (median). Details: last entry.
-- **What limits it is the arm, not the stylus.** The base motor sticks and turns curves into straight lines and steps. Next: the base at factory stiffness too.
+- **What limits it is the arm, not the stylus.** The base motor sticks and turns curves into straight lines and steps. Stiffening the base did not cure it (dogs two and three).
 - The list below is from 23 Dec; where it says nothing has run on the real arm, that is no longer so.
 
 ### As of 23 Dec
@@ -364,7 +365,53 @@ sketch comes from ControlSketch, which states no licence, so only the arm's own 
 
 - *Curves came out as straight lines and steps.* From the joint readings: the base motor covered 82 % of the turn it was asked for (median) and stood still in 67 % of
   the readings where it should have moved. It lags by 0.6 deg, which is 3 mm at the pen. It was still at P 16: I had stiffened the shoulder, elbow and wrist and left the base out.
-- `arm/stiff.py` now sets the base as well. **Not tried on the arm yet.**
+- `arm/stiff.py` now sets the base as well. Tried the same evening, below.
+
+*Dogs two and three, the same sketch with the base motor stiffened too* (new taps first, since a stiffer base changes the calibration):
+
+| Dog | Base | Press | Median off | 90 % within | Worst | Pieces |
+|---|---|---|---|---|---|---|
+| 1 | P 16 | 4.5 mm | 2.3 mm | 4.4 mm | 5.9 mm | 74 |
+| 2 | P 32 | 4.5 mm | 1.4 mm | 3.6 mm | 6.2 mm | 76 |
+| 3 | P 32 | 6 mm | 1.7 mm | 4.7 mm | 6.9 mm | 70 |
+
+- I expected the stiffer base to cure the boxy lines. It did not: the base still stood still in 63 % of the readings where it should have moved (67 % before).
+  Next idea: push it past the point where it sticks. Not tried.
+- A run before dog 3 was stopped after four strokes; its first stroke had floated and drawn nothing, so the press went from 4.5 to 6 mm.
+- One dog takes 3 min 21 s.
+- *My mistake:* I left the arm holding above the iPad for about an hour. The elbow reached 63 C, over the limit of 62 at which the programs refuse to move,
+  and it took a one-time exception, with Felix's OK, to bring it to its rest pose. The arm now goes to the rest pose after every drawing.
 
 *Known failures in the checks, left open:* an elbow zero 4 deg wrong, three joint zeros wrong at once (3.5 mm instead of 3), an elbow hanging 3.5 deg on
 paper, and the paper strokes at the new, further place (pen up to 0.4 mm above the paper). With very loose gears lines still break.
+
+## 25 Dec 2026: from speech to a drawing
+
+Felix changed the goal: say an animal, and the arm draws it. The brush plan is kept in `docs/plan_brush.md`. New code is in `speech/`; `speech/FORMAT.md` says how the pieces fit.
+
+*Listening* (`listen.py`): Whisper large-v3-turbo on the Mac, 0.7 s a request. 18 of 20 requests right with computer voices and added noise. **Felix's own voice through the Mac's microphone: 20 of 20** (pass mark 18, reported by Felix).
+- In silence Whisper made up "Thank you." and in noise it repeated one word 50 times, both with a no-speech score of 0. Its own score is no use here. Now repeats,
+  sentences it is unsure of and the usual made-up thank-yous are thrown away, and the recorder reports when nobody spoke.
+
+*The artist* (`net.py`, `train.py`, `evaluate.py`): the photo artist's network reading words instead of a photo, 21.1M weights. Not trained yet.
+- Twelve animals and a tenth of the descriptions are never trained on; the trainer refuses to start if one gets in.
+- Rivals fixed before training: look up the nearest stored drawing (of any animal, and of the same animal), and trace a fresh FLUX picture.
+
+*The whole chain* (`talk.py`): works with an untrained network and a pretend arm. The real arm needs an accepted sketch and then a typed "go"; a spoken word alone never moves it.
+
+*The picture trial* (one rented L40S on AWS, 400 pictures of 10 animals, traced into strokes):
+
+| Prompt wording | Size | Usable of 100 |
+|---|---|---|
+| "line icon" | 512 | **99** |
+| "fewer than 20 lines" | 512 | 92 |
+| "sketch by an illustrator" | 512 | 59 |
+| "fewer than 20 lines" | 768 | 97, at twice the time |
+
+- *Two things broke first.* The trainer's padding check failed on the GPU: 16-bit rounding, not a leak (junk in the padding changes nothing, and in 32 bit the
+  difference is 5e-7). And every convolution failed because the machine's own CUDA libraries clash with the ones torch brings; `unset LD_LIBRARY_PATH` fixed it.
+- *The trial misled me.* Its ten animals are easy ones. One picture of each of the 108 showed what "usable" had hidden: a zebra and a tiger without stripes, a walrus
+  drawn as a capybara, an axolotl as a mouse, a bee as a flower, and a ferret, a parrot, a cow and a hen with a head at each end. I stopped the full run after 544 pictures.
+- *Fixes:* the picture maker is told what identifies each animal (`hints.py`; the training text stays plain), and bad pictures are thrown out: SigLIP 2 must rank the right
+  animal among the first 3 of 120, and eyes far apart at the same height mean two heads (it found all four).
+- *Did not work:* asking a vision model (Qwen3-VL 4B) whether there is a second head. It gave the four two-headed animals 0.22 to 0.61 and a normal stingray 0.78.

@@ -1,11 +1,13 @@
 # An SO-101 arm that learns to draw pets
 
-Work in progress. The goal: give a low-cost SO-101 robot arm a photo of any pet, and it draws the pet, **without anyone
-recording drawing demonstrations**. It should get better from its own drawings.
+Work in progress. The goal: **say an animal out loud, and a low-cost SO-101 robot arm draws it**, without anyone recording drawing
+demonstrations. (Until 24 December the plan was to start from a photo.)
 
-**Status, 24 December 2026: first dog on the real iPad.** The arm finds the page by tapping it. It has drawn a circle and then a
-whole dog: 32 strokes in 4 minutes, recognisable but boxy, about 2 mm off the wanted lines and 6 mm at worst. The strokes came
-from an existing sketch, not yet from a photo, and nothing is learned from the real drawings so far.
+**Status, 25 December 2026.**
+- *Listening works:* Whisper runs on the Mac and understood 20 of 20 spoken requests.
+- *The artist is being trained:* a model that turns a sentence into at most 32 pen strokes, for 120 animals. No results yet.
+- *The arm draws, but boxily:* three dogs on a real iPad, the last in 3 min 21 s, 1.4 to 2.3 mm off the wanted lines (median) and 6 to 7 mm at worst. Those
+  strokes came from an existing sketch. Speech, artist and arm have not run together yet.
 
 <img src="docs/img/11_first_dog_photo.jpg" width="640" alt="the SO-101 arm holding an Apple Pencil above an iPad that shows its boxy line drawing of a standing dog">
 
@@ -21,12 +23,15 @@ times faster. The whole evening, mistakes included, is at the end of the [notebo
 
 ## How it is meant to work
 
-1. **Artist** ([artist/](artist)): a photo goes in, 32 pen strokes come out. The code passes a small smoke test. It has not
-   been trained for real.
-2. **Finding the iPad** ([ipad/](ipad), [arm/ipad.py](arm/ipad.py)): the camera sees six ArUco tags on the screen, then the
+1. **Listening** ([speech/listen.py](speech/listen.py)): Whisper large-v3-turbo on the Mac. The sound never leaves it.
+2. **Artist** ([speech/](speech)): a sentence goes in, at most 32 pen strokes come out. A flow-matching transformer (21M weights) reads the words through a
+   frozen text encoder. It learns from pictures made by FLUX.2 klein 4B and traced into strokes ([trace.py](speech/trace.py)), with Google's Quick, Draw!
+   doodles as a warm-up. Twelve animals are never trained on, and two simpler methods compete with it ([evaluate.py](speech/evaluate.py)).
+3. **Finding the iPad** ([ipad/](ipad), [arm/ipad.py](arm/ipad.py)): the camera sees six ArUco tags on the screen, then the
    arm taps five points and the iPad reports where each tap landed.
-3. **Drawing** ([arm/](arm)): the arm's own joint sensors correct the pen while it draws, and the iPad records every stroke.
-4. **Learning**: compare what was asked with what was drawn, and correct the next drawing. A JEPA world model
+4. **Drawing** ([arm/](arm)): the sketch is shown first, and the arm moves only after a yes and a typed "go" ([speech/talk.py](speech/talk.py)). The iPad
+   records every stroke.
+5. **Learning**: compare what was asked with what was drawn, and correct the next drawing. A JEPA world model
    ([model.py](model.py)) competes here with plain calibrations.
 
 ## What the simulation says so far
@@ -56,7 +61,8 @@ These numbers come from this project's own simulator, so they say what to try fi
 | [NOTEBOOK.md](NOTEBOOK.md) | Everything tried, including what failed and why |
 | [arm/](arm) | Planning, safety stops, finding the page. `check.py` tests all of it on a pretend arm |
 | [ipad/](ipad) | The page for the iPad and its small server |
-| [artist/](artist) | Photo to strokes |
+| [speech/](speech) | Speech to strokes: listening, training data, model, scoring, and the scripts for the rented GPU |
+| [artist/](artist) | The earlier photo-to-strokes version, never trained for real; `speech/` builds on it |
 | [sim.py](sim.py), [model.py](model.py), [train_wm.py](train_wm.py), [learn_sim.py](learn_sim.py) | The simulator, the JEPA, its training and the ten-portrait comparison |
 | [docs/](docs) | Longer notes on the arm, the artist and the planner |
 
@@ -76,6 +82,8 @@ Most scripts say how to run them at the top. These need no arm:
 python arm/check.py rig           # the safety stops, on a pretend arm
 python arm/check.py ipad small    # find a pretend iPad by touch and draw on it
 python arm/ipad.py test           # the real iPad page, in a headless Chrome (needs Node)
+python speech/test_trace.py       # pictures to strokes
+python speech/test_train.py       # the artist's model and training, on made-up drawings
 ```
 
 Commands that move the arm refuse to run without `--i-may-move-the-arm`. The limits in them were chosen for one particular
@@ -83,5 +91,5 @@ arm: check them before using them on yours.
 
 The first look at the iPad also needs a rough camera calibration, `projects/hand_video/camera.json`, which is not public yet.
 
-**Data:** the pet sketches used for training and testing come from ControlSketch (SwiftSketch). It states no licence, so its
-data is not included here. The dog above is the arm's own drawing of one of those sketches.
+**Data:** the speech artist trains only on pictures from FLUX.2 klein 4B (Apache 2.0) and on Google's Quick, Draw! drawings (CC BY 4.0). The earlier experiments
+used pet sketches from ControlSketch (SwiftSketch), which states no licence, so its data is not included here. The dog above is the arm's own drawing of one of those sketches.
