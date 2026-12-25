@@ -7,10 +7,10 @@ recording drawing demonstrations**. It should get better from its own drawings.
 whole dog: 32 strokes in 4 minutes, recognisable but boxy, about 2 mm off the wanted lines and 6 mm at worst. The strokes came
 from an existing sketch, not yet from a photo, and nothing is learned from the real drawings so far.
 
-<img src="docs/img/10_first_dog.png" width="420" alt="a boxy line drawing of a standing dog, as the iPad received it from the arm">
+<img src="docs/img/11_first_dog_photo.jpg" width="640" alt="the SO-101 arm holding an Apple Pencil above an iPad that shows its boxy line drawing of a standing dog">
 
-The first dog, redrawn from the points the iPad received. Many curves became straight lines, mostly because the motor in the arm's
-base sticks. Before it came the circles:
+The arm and its first dog. Many curves became straight lines, mostly because the motor in the arm's base sticks
+([the drawing alone](docs/img/10_first_dog.png)). Before it came the circles:
 
 ![three attempts at a circle: two stopped early, the third finished](docs/img/09_first_circles.png)
 

@@ -360,6 +360,8 @@ sketch comes from ControlSketch, which states no licence, so only the arm's own 
 
 ![the first dog, as the iPad received it](docs/img/10_first_dog.png)
 
+![the arm above its first dog, photo by Felix](docs/img/11_first_dog_photo.jpg)
+
 - *Curves came out as straight lines and steps.* From the joint readings: the base motor covered 82 % of the turn it was asked for (median) and stood still in 67 % of
   the readings where it should have moved. It lags by 0.6 deg, which is 3 mm at the pen. It was still at P 16: I had stiffened the shoulder, elbow and wrist and left the base out.
 - `arm/stiff.py` now sets the base as well. **Not tried on the arm yet.**
