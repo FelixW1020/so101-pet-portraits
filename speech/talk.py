@@ -3,6 +3,10 @@
     .venv/bin/python talk.py                        # speak; sketches appear on the Mac, the arm stays still
     .venv/bin/python talk.py --arm                  # the same, and a sketch you accept is drawn by the arm
     .venv/bin/python talk.py --text "a sitting cat" # typed instead of spoken, one sketch, then ends
+    .venv/bin/python talk.py --artist model         # always the trained artist instead of the drawing library
+
+The library (library.py) is the default because it won the test: a finished drawing of the same animal in the pose asked for. An animal
+that is not in it goes to the trained artist, which then only guesses.
 
 At every question you can type or, with an empty Enter, speak. The arm moves only after the sketch was accepted AND a
 typed "go": a misheard word must never start a motor. Every request is kept in ../runs/speech/said/.
@@ -10,6 +14,7 @@ typed "go": a misheard word must never start a motor. Every request is kept in .
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -24,6 +29,7 @@ import torch
 
 import listen
 from net import Words, join, load, sample  # also sets the import path for the next lines
+from library import FILE, Library
 from data import curve, draw  # ../artist
 from pick import Picker
 
@@ -33,6 +39,19 @@ MODEL = HERE / "artist.pt"
 PRESS, SPEED = "0.6", "36"     # cm below first touch and mm/s: the settings of the third dog, 24 Dec
 YES, NO, STOP = ({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "good", "perfect", "draw it", "y"},
                  {"no", "nope", "another", "again", "another one", "next", "n", "try again"}, {"stop", "quit", "cancel", "never mind", "q", "back"})
+
+
+class Shelf:
+    """Drawings from the library, the ones that fit the words best first."""
+
+    def __init__(self, artist):
+        self.lib, self.artist = Library.load(), artist
+
+    def sketches(self, text, seed, animal=None):
+        found = self.lib.find(text, animal, 8)
+        if not found:
+            return self.artist().sketches(text, seed)
+        return [(self.lib.drawing(i), int(self.lib.n[i])) for i in found]
 
 
 class Artist:
@@ -45,7 +64,7 @@ class Artist:
         self.guidance, self.reach, self.tries = guidance or best["guidance"], best["join"], best["tries"]
         self.picker = Picker(self.dev)
 
-    def sketches(self, text, seed):
+    def sketches(self, text, seed, animal=None):
         """Several sketches, the one that looks most like the request first."""
         n = max(2, self.tries)
         feats = [f.expand(n, *f.shape[1:]) for f in self.words([text])]
@@ -99,12 +118,12 @@ def one(artist, text, a, animal=None):
     """Sketches for one request until one is accepted. -> True if it was drawn or accepted."""
     folder = SAID / time.strftime("%m%d_%H%M%S")
     folder.mkdir(parents=True, exist_ok=True)
-    if not animal:
-        print("   That is not one of the animals I practised, so this is a guess.")
+    if not animal or (isinstance(artist, Shelf) and not artist.lib.of.get(animal)):
+        print("   I have no drawings of that animal, so this is a guess.")
     seed, queue, t = int(time.time()), [], time.time()
     for turn in range(1, 100):
         if not queue:
-            queue, seed = artist.sketches(text, seed), seed + 1
+            queue, seed = artist.sketches(text, seed, animal), seed + 1
             if not queue:
                 print("   I could not make a sketch of that.")
                 return False
@@ -113,7 +132,7 @@ def one(artist, text, a, animal=None):
         picture(ctrl, text, f)
         mm = 120 * np.linalg.norm(np.diff(curve(ctrl), axis=1), axis=-1).sum()
         print(f"   Sketch {turn}: {n} strokes, {mm / 10:.0f} cm of line ({time.time() - t:.1f} s)  {f}")
-        (folder / "request.json").write_text(json.dumps(dict(text=text, animal=animal, sketch=turn, strokes=n, guidance=artist.guidance)))
+        (folder / "request.json").write_text(json.dumps(dict(text=text, animal=animal, sketch=turn, strokes=n, artist=type(artist).__name__)))
         np.save(folder / "strokes.npy", ctrl)
         if not a.no_window:
             subprocess.run(["open", str(f)])
@@ -139,6 +158,7 @@ def one(artist, text, a, animal=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=str(MODEL))
+    ap.add_argument("--artist", choices=["library", "model"], default="library")
     ap.add_argument("--guidance", type=float)
     ap.add_argument("--text")
     ap.add_argument("--arm", action="store_true", help="let accepted sketches be drawn; somebody at the table")
@@ -148,7 +168,10 @@ def main():
     if a.arm and not sys.stdin.isatty():
         sys.exit("--arm needs a person at the keyboard.")
     print("Loading...", flush=True)
-    artist = Artist(a.model, a.guidance)
+    trained = functools.cache(lambda: Artist(a.model, a.guidance))      # loaded only when needed: it takes 8 GB
+    if a.artist == "library" and not FILE.exists():
+        print(f"   There is no drawing library ({FILE.name}), so the trained artist draws.")
+    artist = Shelf(trained) if a.artist == "library" and FILE.exists() else trained()
     if a.text:
         one(artist, listen.understand(a.text)["want"], a, listen.understand(a.text)["animal"])
         return

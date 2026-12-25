@@ -5,9 +5,10 @@ demonstrations. (Until 24 December the plan was to start from a photo.)
 
 **Status, 25 December 2026.**
 - *Listening works:* Whisper runs on the Mac and understood 20 of 20 spoken requests.
-- *The artist is being trained:* a model that turns a sentence into at most 32 pen strokes, for 120 animals. No results yet.
+- *A request becomes a drawing in about a second,* for 119 animals. It is looked up among 28,065 line drawings made for this project, because that beat the model trained to
+  draw from scratch ([results](#can-it-draw-what-was-said)).
 - *The arm draws, but boxily:* three dogs on a real iPad, the last in 3 min 21 s, 1.4 to 2.3 mm off the wanted lines (median) and 6 to 7 mm at worst. Those
-  strokes came from an existing sketch. Speech, artist and arm have not run together yet.
+  strokes came from an existing sketch. The arm has not drawn a spoken request yet.
 
 <img src="docs/img/11_first_dog_photo.jpg" width="640" alt="the SO-101 arm holding an Apple Pencil above an iPad that shows its boxy line drawing of a standing dog">
 
@@ -24,15 +25,31 @@ times faster. The whole evening, mistakes included, is at the end of the [notebo
 ## How it is meant to work
 
 1. **Listening** ([speech/listen.py](speech/listen.py)): Whisper large-v3-turbo on the Mac. The sound never leaves it.
-2. **Artist** ([speech/](speech)): a sentence goes in, at most 32 pen strokes come out. A flow-matching transformer (21M weights) reads the words through a
-   frozen text encoder. It learns from pictures made by FLUX.2 klein 4B and traced into strokes ([trace.py](speech/trace.py)), with Google's Quick, Draw!
-   doodles as a warm-up. Twelve animals are never trained on, and two simpler methods compete with it ([evaluate.py](speech/evaluate.py)).
+2. **Artist** ([speech/](speech)): a sentence goes in, at most 32 pen strokes come out. The drawings were made by FLUX.2 klein 4B and traced into strokes
+   ([trace.py](speech/trace.py)). [library.py](speech/library.py) finds the ones that fit the words best and SigLIP 2 picks one. For any other animal a flow-matching transformer
+   (21M weights) trained on the same drawings makes a guess, usually a poor one.
 3. **Finding the iPad** ([ipad/](ipad), [arm/ipad.py](arm/ipad.py)): the camera sees six ArUco tags on the screen, then the
    arm taps five points and the iPad reports where each tap landed.
 4. **Drawing** ([arm/](arm)): the sketch is shown first, and the arm moves only after a yes and a typed "go" ([speech/talk.py](speech/talk.py)). The iPad
    records every stroke.
 5. **Learning**: compare what was asked with what was drawn, and correct the next drawing. A JEPA world model
    ([model.py](model.py)) competes here with plain calibrations.
+
+## Can it draw what was said?
+
+A separate image model (CLIP) had to pick the animal out of ten names, for 216 requests per column that no method had seen. By chance it would be right 10 % of the time.
+
+| Method | 108 trained animals | 12 animals never trained on |
+|---|---|---|
+| Trained artist, best of 8 | 84 % | 33 % |
+| Looked-up drawing of the same animal | **92 %** | none to look up |
+| New FLUX picture, traced, best of 4 | 90 % | **84 %** |
+| Real drawings from the same source | 92 % | 93 % |
+
+![random requests for trained and unseen animals, drawn by four methods](docs/img/14_final_test.png)
+
+The trained artist passed the mark set beforehand (80 %), but lost to simply looking a drawing up, and it cannot draw an animal it never saw. So the lookup is used, now with the
+twelve test animals added, except the leopard: its spots needed too many lines. A person has not judged the drawings yet. Training and pictures took one rented GPU for 7.5 hours, about $14.
 
 ## What the simulation says so far
 
@@ -61,7 +78,7 @@ These numbers come from this project's own simulator, so they say what to try fi
 | [NOTEBOOK.md](NOTEBOOK.md) | Everything tried, including what failed and why |
 | [arm/](arm) | Planning, safety stops, finding the page. `check.py` tests all of it on a pretend arm |
 | [ipad/](ipad) | The page for the iPad and its small server |
-| [speech/](speech) | Speech to strokes: listening, training data, model, scoring, and the scripts for the rented GPU |
+| [speech/](speech) | Speech to strokes: listening, training data, model, lookup, scoring, and the scripts for the rented GPU. The trained weights and the drawings are not in here |
 | [artist/](artist) | The earlier photo-to-strokes version, never trained for real; `speech/` builds on it |
 | [sim.py](sim.py), [model.py](model.py), [train_wm.py](train_wm.py), [learn_sim.py](learn_sim.py) | The simulator, the JEPA, its training and the ten-portrait comparison |
 | [docs/](docs) | Longer notes on the arm, the artist and the planner |
@@ -84,6 +101,7 @@ python arm/check.py ipad small    # find a pretend iPad by touch and draw on it
 python arm/ipad.py test           # the real iPad page, in a headless Chrome (needs Node)
 python speech/test_trace.py       # pictures to strokes
 python speech/test_train.py       # the artist's model and training, on made-up drawings
+python speech/test_library.py     # looking up a drawing by words
 ```
 
 Commands that move the arm refuse to run without `--i-may-move-the-arm`. The limits in them were chosen for one particular

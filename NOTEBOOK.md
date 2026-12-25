@@ -3,7 +3,9 @@
 Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (25 Dec 2026)
-- **New goal: say an animal, and the arm draws it.** Listening and the whole chain work without the arm; the model is not trained yet. Last entry.
+- **New goal: say an animal, and the arm draws it.** Everything up to the arm works: a spoken or typed request becomes a drawing in about a second. The arm has not drawn one of these yet.
+- **The trained artist lost to looking up a finished drawing** (right animal 84 % against 92 %), so the lookup is what `talk.py` uses. For animals outside the list of 120 there is no good
+  answer yet. Last entry, "The final test".
 - **The real arm drew its first whole dog on the real iPad:** 32 strokes, 4 minutes, no stop. Recognisable but boxy: 2.3 mm off the
   nearest wanted line (median), 5.9 mm at worst. Before it one circle, 3.4 mm off (median). Details: last entry.
 - **What limits it is the arm, not the stylus.** The base motor sticks and turns curves into straight lines and steps. Stiffening the base did not cure it (dogs two and three).
@@ -475,3 +477,43 @@ look like another animal, 367 for other reasons. The run stopped at 300 per anim
 - Cheetah (17 drawings), zebra (155) and peacock (167) lost the most, to spots and stripes, and get up to 400 extra pictures each.
 - All 40 pictures of the unseen leopard failed for the same reason. The test would have covered 11 unseen animals without a word about it; the leopard is now asked for all the same.
 - Test list: 216 new descriptions of the 108 animals (2 each) and 216 of the 12 unseen ones. Tuning list: as many others.
+
+**The final test** (25 Dec, 07:52 to 08:26)
+
+*Training:* 100,000 steps on 27,265 drawings (after the doodle warm-up), the second pilot's recipe. The loss on held-back drawings was lowest at step 25,000 (1.42) and rose to 2.00 by the end, while the
+distance to the held-back drawings kept shrinking a little (5.4 to about 5.0 mm). So four checkpoints went into the choice.
+
+*Choice by the rule fixed before training:* step 80,000, guidance 2, gaps not closed, best of 8 (86.1 % on the tuning list, 22 % loose ends). The best score was 86.6 %, so 84.6 % was
+needed. The neatest settings, gaps closed and 7 % loose ends, reached 84.3 %: they missed by one drawing of 216. The rule stands as written.
+
+*Test list, used once.* The judge (CLIP) picks the animal out of 10, so chance is 10 %. 216 requests per column, 95 % intervals in brackets:
+
+| | Trained animals, new descriptions | 12 animals never trained on |
+|---|---|---|
+| trained artist, first sketch | 77.8 % (72 to 84) | 25.5 % (13 to 40) |
+| **trained artist, best of 8** | **84.3 %** (78 to 90) | **32.9 %** (18 to 49) |
+| rival: closest training drawing of any animal | 84.7 % (79 to 90) | 38.9 % (27 to 51) |
+| rival: closest training drawing of the same animal | **92.1 %** (88 to 96) | cannot exist |
+| rival: a fresh FLUX picture, traced | 88.0 % (83 to 93) | 76.4 % (59 to 90) |
+| rival: the best of 4 of those | 89.8 % (85 to 94) | **84.3 %** (70 to 95) |
+| the held-back drawings themselves | 91.7 % (87 to 96) | 92.9 % (86 to 98) |
+
+![seven random requests each for trained and unseen animals; four methods side by side](docs/img/14_final_test.png)
+
+- *The artist passes the mark set beforehand (80 %) and still loses.* Looking up a drawing is 7.9 points better (95 %: 3.7 to 12.5), and cleaner: 11 % loose ends against 24 %.
+- *It did not learn to draw animals it never saw.* Goose, ladybug and guinea pig come out right about 7 times in 10, hyena, iguana and leopard never. It draws a general four-legged or upright body.
+- More data did help: 7,758 drawings gave about 80 % with best of 8 on the tuning list, 27,265 gave 86 %.
+
+*What the arm will draw from now on* (`speech/library.py`): as agreed in the plan, the winner is used. The library holds 28,065 traced drawings of 119 animals, 11 of the 12 "unseen" ones included.
+Only the leopard is missing.
+- *Matching by words instead of by the text model.* The tested lookup got the animal right but the pose only 69 % of the time ("a dromedary lying down" gave a standing one). Counting shared words, pose words three
+  times and moods half, finds the pose asked for 97 % of the time. Weights set on the tuning list; on the test list the judge gives 91.7 % with SigLIP choosing among 8, as good as before.
+- *My mistake, found by looking:* the first library file stored strokes as 16-bit numbers up to 1.0, but control points go up to 1.5. In 29 % of the drawings they wrapped round and drew lines across the page.
+  Fixed, and all drawings compared with the originals (largest difference 0.004 mm). No score was affected; they used the original numbers.
+- *Heads at both ends:* the filter from last night misses them when only one eye was drawn. 28 camels, horses, goats and sheep were dropped by shape. A few good ones went too, and some bad ones surely remain.
+- A request takes about a second (the trained artist: 4 to 8). Anything outside the 119 animals goes to the trained artist, with a warning that it is a guess.
+
+*Cost:* one g6e.xlarge for 7.5 hours, about $14 of the $30 allowed (from the hourly price, not from the bill).
+
+*Not done yet:* Felix naming the drawings without seeing the words (`quiz.py`), and the arm drawing five spoken requests.
+*Open question:* for other animals, FLUX plus tracing is clearly the best method here. It could run on the Mac, which has not been tried.
