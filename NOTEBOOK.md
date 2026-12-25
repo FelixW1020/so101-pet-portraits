@@ -517,3 +517,12 @@ Only the leopard is missing.
 
 *Not done yet:* Felix naming the drawings without seeing the words (`quiz.py`), and the arm drawing five spoken requests.
 *Open question:* for other animals, FLUX plus tracing is clearly the best method here. It could run on the Mac, which has not been tried.
+
+**A page to watch it all** (25 Dec, 09:14 to 09:30, asked for by Felix)
+
+`live/` is one page with one big picture: the drawing (blue asked for, black drawn, with "line 20 of 32" while the arm works), the table camera, the gripper camera, or an update. Updates are added with
+`node live/post.js "Title" "Text" [picture]`. A camera is open only while somebody looks at it, and only this Mac can open the page. Table camera about 12 pictures a second, gripper 15.
+- Tried in a headless browser with a pretend iPad; not yet with the real arm drawing.
+- *Found on the way:* the arm's drawings were saved as "drawn by hand" because `rig.py` emptied the page a second time without a name. That also let anyone erase the page while the arm drew. Fixed; a drawing
+  asked for in `talk.py` now carries its words as its name.
+- *To look at before the next arm session:* `check.py rig` fails 2 of 18 checks (touching five points, paper strokes up to 3.6 mm deep). The version before today's change fails the same two, so it is older.

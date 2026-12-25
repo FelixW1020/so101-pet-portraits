@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A robot arm that draws the animal you say</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M5 24C9 6 15 6 16 16s7 9 11-6' fill='none' stroke='%231f5fd0' stroke-width='4' stroke-linecap='round'/></svg>">
+<style>
+  /* blue = asked for, black = drawn by the pencil, red = live */
+  :root { color-scheme: light; --ink: #141414; --soft: #686868; --line: #e3e3e3; --panel: #f5f5f5; --asked: #1f5fd0; --live: #d92d20; }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { background: #fff; color: var(--ink); font: 16px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--asked); outline-offset: 3px; border-radius: 4px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 44px; max-width: 1500px; min-height: 100vh; margin: 0 auto; padding: 32px 36px; align-content: center; }
+
+  #stage { position: relative; aspect-ratio: 16 / 9; background: var(--panel); border-radius: 6px; overflow: hidden; }
+  #stage > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #paper { position: absolute; inset: 0; display: grid; grid-template-columns: 38% 1fr; align-items: center; background: var(--panel); }
+  #paper p { padding: 0 0 0 9%; font-size: clamp(24px, 3.1vw, 46px); line-height: 1.12; letter-spacing: -.02em; font-weight: 600; text-wrap: balance; }
+  svg { display: block; height: 100%; width: 100%; min-height: 0; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: .95; }
+  .asked { stroke: var(--asked); } .drawn { stroke: var(--ink); }
+  .behind .asked { stroke: #a9c4f3; }
+  /* beside a camera picture the drawing shrinks into the corner */
+  .camera #paper { inset: auto 16px 16px auto; width: 25%; aspect-ratio: 1; display: block; background: #fff; border-radius: 4px; }
+  .camera #paper p { display: none; }
+  .camera #paper svg { stroke-width: 1.5; }
+  #wait { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; color: var(--soft); text-align: center; }
+  #words { position: absolute; inset: 0; display: grid; align-items: center; padding: 0 9%; font-size: clamp(26px, 3.6vw, 54px); line-height: 1.1; letter-spacing: -.025em; font-weight: 600; text-wrap: balance; }
+
+  #bar { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 16px; }
+  #bar button { position: relative; padding: 6px 0; color: var(--soft); }
+  #bar button:hover { color: var(--ink); }
+  #bar [aria-pressed=true] { color: var(--ink); font-weight: 600; box-shadow: 0 2px 0 var(--ink); border-radius: 0; }
+  #bar .on::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--live); }
+  #caption { margin-top: 10px; max-width: 68ch; min-height: 4.4em; color: var(--soft); }
+
+  h1 { font-size: 23px; line-height: 1.2; letter-spacing: -.015em; font-weight: 600; text-wrap: balance; }
+  #status { margin-top: 10px; color: var(--soft); } #status.busy { color: var(--ink); font-weight: 600; }
+  h2 { margin: 34px 0 4px; font-size: 16px; font-weight: 600; }
+  ol { list-style: none; padding: 0; }
+  li { border-top: 1px solid var(--line); }
+  li button { display: block; width: 100%; padding: 11px 0; }
+  li button:hover b, li [aria-pressed=true] b { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+  li b { display: block; font-weight: 500; line-height: 1.3; } li time { color: var(--soft); font-size: 14px; }
+  #more { padding: 11px 0; color: var(--soft); border-top: 1px solid var(--line); width: 100%; } #more:hover { color: var(--ink); }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 22px 18px 40px; align-content: start; }
+    aside { display: contents; } aside > header { order: -1; } h2 { margin-top: 0; }
+    #paper p { font-size: 22px; } #caption { min-height: 0; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .fresh path { stroke-dasharray: 1 1.2; animation: draw var(--for) var(--at) ease-in-out both; }
+    @keyframes draw { from { stroke-dashoffset: 1.1; visibility: hidden; } 1% { visibility: visible; } to { stroke-dashoffset: 0; visibility: visible; } }
+  }
+</style></head>
+<body><main>
+  <section>
+    <div id="stage">
+      <div id="wait" hidden></div>
+      <img id="cam" alt="" hidden><img id="pic" alt="" hidden>
+      <div id="paper" hidden><p></p><svg viewBox="-4 -4 128 128" role="img"><g class="asked"></g><g class="drawn"></g></svg></div>
+      <div id="words" hidden></div>
+    </div>
+    <div id="bar" hidden><button data-view="drawing">Drawing</button><button data-view="table">Table camera</button><button data-view="gripper">Gripper camera</button></div>
+    <p id="caption"></p>
+  </section>
+  <aside>
+    <header><h1>A robot arm that draws the animal you say</h1><p id="status" role="status" hidden></p></header>
+    <div><h2>Updates</h2><ol id="list"></ol><button id="more" hidden></button></div>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), SVG = "http://www.w3.org/2000/svg", SHOWN = 5;
+let view = "", now = null, updates = [], all = false, drawn = "", asked = "";
+const clean = (s) => (s || "").replace(/_/g, " "), quote = (s) => `“${s}”`;
+const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// -- the drawing: in blue what was asked for, in black what the pencil has drawn so far
+function strokes(g, lines, fresh) {
+  const have = g.childElementCount;
+  if (fresh) g.replaceChildren();
+  const added = lines.slice(fresh ? 0 : have).map((d) => { const p = document.createElementNS(SVG, "path"); p.setAttribute("d", d); g.append(p); return p; });
+  const long = added.map((p) => p.getTotalLength()), sum = long.reduce((a, b) => a + b, 0) || 1, time = Math.min(5, .5 * added.length);
+  let at = 0;
+  added.forEach((p, i) => { const s = Math.max(.05, time * long[i] / sum); p.setAttribute("pathLength", 1); p.style.setProperty("--for", s + "s"); p.style.setProperty("--at", at + "s"); at += s; });
+  g.classList.add("fresh");
+}
+function drawing() {
+  const r = now?.request, p = now?.page, [blue, black] = $("paper").querySelectorAll("g");
+  const mine = p && r && clean(p.name) === r.text.toLowerCase(), old = p && !mine && r && r.at > p.at;      // a newer request hides the drawing before it
+  const want = r && (mine || !p || old) ? r : null, have = p && !old ? p : null;
+  if (asked !== (want?.id || "")) { strokes(blue, want?.lines || [], true); asked = want?.id || ""; }
+  if (drawn !== (have?.id || "") || (have && have.lines.length < black.childElementCount)) { strokes(black, have?.lines || [], true); drawn = have?.id || ""; }
+  else if (have && have.lines.length > black.childElementCount) strokes(black, have.lines, false);
+  $("paper").classList.toggle("behind", !!have);
+  $("paper").firstElementChild.textContent = want ? quote(want.text) : have ? clean(have.name) || "On the iPad now" : "";
+  $("paper").querySelector("svg").setAttribute("aria-label", want ? "Line drawing of " + want.text : "Line drawing on the iPad");
+  return { want, have };
+}
+function words() {
+  const { want, have } = drawing(), s = $("status");
+  s.hidden = !now; s.className = now?.arm ? "busy" : "";
+  s.textContent = now?.arm ? `The arm is drawing${have ? `: line ${have.lines.length}${want ? ` of ${want.lines.length}` : ""}` : ""}` : "Not drawing right now";
+  if (view === "drawing") $("caption").textContent = !want && !have ? "Nothing drawn yet." : want && have ? "Blue is the drawing asked for. Black is what the pencil has drawn." :
+    want ? `${want.lines.length} lines, ready for the arm. Asked for on ${when(want.at)}.` : `${have.lines.length} lines drawn with the pencil, begun on ${when(have.at)}.`;
+}
+
+// -- cameras: one picture after the other, only while this page is in front
+let turn = 0;
+async function watch(which) {
+  const me = ++turn, img = $("cam"); let n = 0, bad = 0;
+  $("wait").textContent = "Opening the camera…"; $("wait").hidden = false; img.hidden = true;
+  while (me === turn) {
+    if (document.hidden) { await new Promise((go) => setTimeout(go, 400)); continue; }
+    let answer = null, blob = null;
+    try { answer = await fetch(`/camera/${which}.jpg?after=${n}`, { cache: "no-store" }); blob = answer.ok ? await answer.blob() : null; } catch {}
+    if (me !== turn) return;
+    if (!blob) {
+      if (++bad > 1) { img.hidden = true; $("wait").hidden = false; $("wait").textContent = "No picture from this camera. Is it plugged in? Trying again…"; button(which, false); }
+      await new Promise((go) => setTimeout(go, 1500)); continue;
+    }
+    bad = 0; n = Number(answer.headers.get("X-Number"));
+    const url = URL.createObjectURL(blob), was = img.src; img.src = url;
+    try { await img.decode(); } catch {}
+    if (was) URL.revokeObjectURL(was);
+    if (me !== turn) return;
+    img.hidden = false; $("wait").hidden = true; button(which, true);
+  }
+}
+const button = (which, on) => document.querySelector(`[data-view=${which}]`).classList.toggle("on", on);
+
+// -- what the big picture shows: "drawing", "table", "gripper" or the time of an update
+function show(v) {
+  view = v; turn++;
+  const u = updates.find((x) => x.at === v), cam = v === "table" || v === "gripper";
+  for (const b of document.querySelectorAll("#bar button, #list button")) { b.setAttribute("aria-pressed", b.dataset.view === v); b.classList.remove("on"); }
+  $("stage").className = cam ? "camera" : ""; $("wait").hidden = $("cam").hidden = true;
+  $("pic").hidden = !u?.picture; $("words").hidden = !u || !!u.picture;
+  if (u) { $("pic").src = u.picture ? "../" + u.picture : ""; $("pic").alt = u.picture ? u.title : ""; $("words").textContent = u.title; $("caption").textContent = u.text; }
+  words(); $("paper").hidden = !(v === "drawing" || (cam && (asked || drawn)));
+  if (cam) { $("caption").textContent = v === "table" ? "Live from above the table, with the drawing in the corner." : "Live from the gripper, with the drawing in the corner."; watch(v); }
+}
+$("bar").onclick = $("list").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.view); };
+$("more").onclick = () => { all = !all; list(); };
+function list() {
+  $("list").replaceChildren(...updates.slice(0, all ? undefined : SHOWN).map((u) => {
+    const li = document.createElement("li"), b = document.createElement("button"), t = document.createElement("b"), d = document.createElement("time");
+    b.dataset.view = u.at; b.setAttribute("aria-pressed", u.at === view); t.textContent = u.title; d.textContent = when(u.at); d.dateTime = u.at;
+    b.append(t, d); li.append(b); return li;
+  }));
+  $("more").hidden = updates.length <= SHOWN; $("more").textContent = all ? "Show fewer" : `Show all ${updates.length}`;
+}
+
+const get = async (at) => { try { const a = await fetch(at, { cache: "no-store" }); return a.ok ? await a.json() : null; } catch { return null; } };
+async function news() {
+  const u = await get("updates.json");
+  if (u && JSON.stringify(u) !== JSON.stringify(updates)) { updates = u; list(); }
+}
+async function look() { now = await get("/now"); $("bar").hidden = !now; words(); if (now && (view === "table" || view === "gripper")) $("paper").hidden = !(asked || drawn); }
+(async () => {
+  await Promise.all([news(), look()]);
+  show(now?.request || now?.page || !updates.length ? "drawing" : updates[0].at);       // put on the web, the page has updates and no cameras
+  setInterval(news, 5000);
+  if (now) for (;;) { await new Promise((go) => setTimeout(go, now?.arm ? 500 : 1500)); if (!document.hidden) await look(); }
+})();
+</script></body></html>

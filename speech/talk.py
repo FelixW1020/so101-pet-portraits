@@ -96,14 +96,15 @@ def move(ctrl, folder):
     """The sequence that drew the three dogs: photo pose, drawing, rest pose. Any trouble ends in the rest pose or stops."""
     env = subprocess.run(["bash", "-c", "source ~/so101/config.sh && echo $PY"], capture_output=True, text=True, check=True).stdout.strip()
     arm, ok = ROOT / "arm", "--i-may-move-the-arm"
-    np.save(folder / "strokes.npy", ctrl)
+    file = folder / (re.sub(r"[^a-z]+", "_", json.loads((folder / "request.json").read_text())["text"].lower()).strip("_") + ".npy")
+    np.save(file, ctrl)                               # the iPad's sketch and the live page carry the file's name
     run = lambda *c, t=60: subprocess.run([env, "-u", *map(str, c), ok], cwd=arm, input="\n" * 40, text=True, capture_output=True, timeout=t)
     r = run("rig.py", "photo-pose")
     said = r.stdout + r.stderr
     if r.returncode or re.search(r"stopped|error|refused", said, re.I):
         print("   The arm did not reach its photo pose, so nothing is drawn:\n" + said[-600:])
         return False
-    p = subprocess.Popen([env, "-u", "draw.py", "paper", str(folder / "strokes.npy"), "--ipad", "--press", PRESS, "--no-hold", "--speed", SPEED, ok],
+    p = subprocess.Popen([env, "-u", "draw.py", "paper", str(file), "--ipad", "--press", PRESS, "--no-hold", "--speed", SPEED, ok],
                          cwd=arm, stdin=subprocess.PIPE, text=True)
     try:
         p.communicate("\n" * 40)

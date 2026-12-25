@@ -78,6 +78,7 @@ These numbers come from this project's own simulator, so they say what to try fi
 | [NOTEBOOK.md](NOTEBOOK.md) | Everything tried, including what failed and why |
 | [arm/](arm) | Planning, safety stops, finding the page. `check.py` tests all of it on a pretend arm |
 | [ipad/](ipad) | The page for the iPad and its small server |
+| [live/](live) | A page on the Mac that shows the drawing as it grows, the two cameras and short updates: `node live/server.js`, then http://localhost:8770 |
 | [speech/](speech) | Speech to strokes: listening, training data, model, lookup, scoring, and the scripts for the rented GPU. The trained weights and the drawings are not in here |
 | [artist/](artist) | The earlier photo-to-strokes version, never trained for real; `speech/` builds on it |
 | [sim.py](sim.py), [model.py](model.py), [train_wm.py](train_wm.py), [learn_sim.py](learn_sim.py) | The simulator, the JEPA, its training and the ten-portrait comparison |

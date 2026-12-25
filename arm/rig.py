@@ -660,7 +660,7 @@ def session(rig, trajs, ctrls, metas, info, book, cam=None, ask=input, say=print
             first = None
             scrap = brush and not info.get("is_priming")
             if screen:
-                cam.clear()
+                cam.clear(info.get("name") or "drawing")       # without a name the page takes the arm for a person and lets anyone erase
             elif paper and ("sheet" in meta or brush):
                 left = " ".join(str(v) for v in dict.fromkeys(m.get("sheet", 1) for m in metas[i:]))
                 put = "Scrap paper" if info.get("is_priming") else f"SHEET {sheet}: clean sheet against the strips, taped flat"

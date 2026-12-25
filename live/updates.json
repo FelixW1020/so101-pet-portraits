@@ -1,0 +1,37 @@
+[
+ {
+  "at": "2026-12-25T14:28:00.000Z",
+  "title": "Say it, and a drawing is ready",
+  "text": "About one second from request to line drawing, for 119 animals. The arm has not drawn a spoken request yet.",
+  "picture": "docs/img/15_spoken_requests.png"
+ },
+ {
+  "at": "2026-12-25T14:02:00.000Z",
+  "title": "The trained model loses to a lookup",
+  "text": "A separate image model named the right animal for 84% of the trained model's drawings, and for 92% when a finished drawing was looked up instead. So the arm will use the lookup."
+ },
+ {
+  "at": "2026-12-25T12:22:00.000Z",
+  "title": "29,870 drawings to learn from",
+  "text": "An image model made 32,448 pictures of 108 animals overnight. 29,870 of them could be traced into at most 32 pen strokes each.",
+  "picture": "docs/img/13_training_drawings.png"
+ },
+ {
+  "at": "2026-12-25T03:42:00.000Z",
+  "title": "The arm draws its first dog",
+  "text": "32 lines in four minutes. It is boxy because the motor in the arm's base sticks and turns curves into straight lines.",
+  "picture": "docs/img/11_first_dog_photo.jpg"
+ },
+ {
+  "at": "2026-12-25T03:26:00.000Z",
+  "title": "First circles on the iPad",
+  "text": "The first two attempts stopped early. The third finished after the motors were made stiffer and the arm drew three times faster. Blue is the circle asked for, black is what the iPad received.",
+  "picture": "docs/img/09_first_circles.png"
+ },
+ {
+  "at": "2026-12-24T02:58:00.000Z",
+  "title": "Simulator first",
+  "text": "Before touching the real arm, the whole drawing loop ran on a simulated one. A short calibration corrected its errors as well as a learned world model did.",
+  "picture": "docs/img/04_marker_final.png"
+ }
+]
