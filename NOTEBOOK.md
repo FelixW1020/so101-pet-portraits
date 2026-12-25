@@ -466,3 +466,12 @@ Felix changed the goal: say an animal, and the arm draws it. The brush plan is k
 - The amount of data looks like the limit now: two quite different recipes end at the same score.
 - *Gap closing repaired:* it used the same 6 mm reach on a 9 mm eyebrow as on the back of a horse and tangled faces. Limited to 35 % of the shorter stroke's length it costs nothing any more
   (judge 71.0 % against 70.8 % without, loose ends 11 % against 35 %; three sketches per text, tuning list).
+
+*The training set* (finished 25 Dec, 06:22): 32,448 pictures, 300 of each of 108 animals; 29,870 (92 %) became drawings. Thrown out: 829 with too many lines, 818 with a head at each end, 564 that
+look like another animal, 367 for other reasons. The run stopped at 300 per animal instead of 400, because the pilots had slowed it down.
+
+![a random sample of the drawings; red titles are animals that the artist never sees](docs/img/13_training_drawings.png)
+
+- Cheetah (17 drawings), zebra (155) and peacock (167) lost the most, to spots and stripes, and get up to 400 extra pictures each.
+- All 40 pictures of the unseen leopard failed for the same reason. The test would have covered 11 unseen animals without a word about it; the leopard is now asked for all the same.
+- Test list: 216 new descriptions of the 108 animals (2 each) and 216 of the 12 unseen ones. Tuning list: as many others.

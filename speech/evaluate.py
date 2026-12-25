@@ -28,7 +28,7 @@ import torch
 import torch.nn.functional as F
 
 from net import Words, join, load, loose, sample  # sets the import path for the lines below
-from animals import ANIMALS, article
+from animals import ANIMALS, UNSEEN, article, descriptions
 from data import draw  # ../artist
 from pick import Picker
 from train import Drawings, barred, sheet
@@ -146,8 +146,10 @@ def make_texts(a):
     lists = {"tune": [], "test": []}
     for d in (new, unseen):
         pools, seen = {"tune": {}, "test": {}}, {}
-        for i in random.Random(0).sample(range(len(d)), len(d)):
-            it = d.items[i]
+        items = [d.items[i] for i in random.Random(0).sample(range(len(d)), len(d))]
+        if d is unseen and len(d):  # an unseen animal of which no picture could be traced is asked for all the same
+            items += [dict(animal=a, text=t, source="flux", id=f"none_{k}_{a}") for a in sorted(set(UNSEEN) - {it["animal"] for it in items}) for k, t in enumerate(descriptions(a, 40, 0))]
+        for it in items:
             mine = seen.setdefault(it["animal"], set())
             if it["text"] not in mine:  # an animal's descriptions go to the two lists in turn
                 pools["tune" if len(mine) % 2 else "test"].setdefault(it["animal"], []).append(it)
