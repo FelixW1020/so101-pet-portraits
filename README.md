@@ -26,7 +26,7 @@ times faster. The whole evening, mistakes included, is at the end of the [notebo
 
 1. **Listening** ([speech/listen.py](speech/listen.py)): Whisper large-v3-turbo on the Mac. The sound never leaves it.
 2. **Artist** ([speech/](speech)): a sentence goes in, at most 32 pen strokes come out. The drawings were made by FLUX.2 klein 4B and traced into strokes
-   ([trace.py](speech/trace.py)). [library.py](speech/library.py) finds the ones that fit the words best and SigLIP 2 picks one. For any other animal a flow-matching transformer
+   ([trace.py](speech/trace.py)). [library.py](speech/library.py) finds the one that fits the words best. For any other animal a flow-matching transformer
    (21M weights) trained on the same drawings makes a guess, usually a poor one.
 3. **Finding the iPad** ([ipad/](ipad), [arm/ipad.py](arm/ipad.py)): the camera sees six ArUco tags on the screen, then the
    arm taps five points and the iPad reports where each tap landed.
@@ -78,7 +78,7 @@ These numbers come from this project's own simulator, so they say what to try fi
 | [NOTEBOOK.md](NOTEBOOK.md) | Everything tried, including what failed and why |
 | [arm/](arm) | Planning, safety stops, finding the page. `check.py` tests all of it on a pretend arm |
 | [ipad/](ipad) | The page for the iPad and its small server |
-| [live/](live) | A page on the Mac that shows the drawing as it grows, the two cameras and short updates: `node live/server.js`, then http://localhost:8770 |
+| [live/](live) | A page on the Mac that shows the drawing as it grows, the two cameras and short updates, and takes a request by voice: `node live/server.js`, then http://localhost:8770 |
 | [speech/](speech) | Speech to strokes: listening, training data, model, lookup, scoring, and the scripts for the rented GPU. The trained weights and the drawings are not in here |
 | [artist/](artist) | The earlier photo-to-strokes version, never trained for real; `speech/` builds on it |
 | [sim.py](sim.py), [model.py](model.py), [train_wm.py](train_wm.py), [learn_sim.py](learn_sim.py) | The simulator, the JEPA, its training and the ten-portrait comparison |

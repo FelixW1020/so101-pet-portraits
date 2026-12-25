@@ -1,5 +1,10 @@
 [
  {
+  "at": "2026-12-25T15:35:37.424Z",
+  "title": "Voice input on this page",
+  "text": "Click “Say an animal” and speak. The drawing appears about a second after you stop, and “Another drawing” shows the next one that fits. The arm stays still."
+ },
+ {
   "at": "2026-12-25T14:28:00.000Z",
   "title": "Say it, and a drawing is ready",
   "text": "About one second from request to line drawing, for 119 animals. The arm has not drawn a spoken request yet.",

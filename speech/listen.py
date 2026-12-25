@@ -30,8 +30,8 @@ ASK = re.compile(r"^(?:(?:hey|hi|ok|okay|um|uh|so|now|robot|please|can you|could
 SMALL = ("a", "an", "the", "my", "our", "two", "three", "some")
 
 
-def record(seconds=10.0, quiet=1.2, device=None):
-    """From now until `quiet` seconds of silence after speech, at most `seconds`."""
+def record(seconds=10.0, quiet=1.2, device=None, level=None, stop=None):
+    """From now until `quiet` seconds of silence after speech, at most `seconds`, or until stop() says so. level(loudness): called 20 times a second."""
     import sounddevice as sd
     q, block = queue.Queue(), 0.05
     chunks, floor, spoke, last = [], [], False, 0.0
@@ -40,13 +40,15 @@ def record(seconds=10.0, quiet=1.2, device=None):
         while time.time() - t0 < seconds:
             c = q.get(timeout=2)
             chunks.append(c)
-            level = float(np.sqrt((c ** 2).mean()))
+            loud = float(np.sqrt((c ** 2).mean()))
             if len(floor) < 5:            # the first quarter second tells how loud the room is
-                floor.append(level)
+                floor.append(loud)
                 continue
-            if level > max(3 * float(np.median(floor)), 0.004):
+            if level:
+                level(loud)
+            if loud > max(3 * float(np.median(floor)), 0.004):
                 spoke, last = True, time.time()
-            if spoke and time.time() - last > quiet:
+            if (spoke and time.time() - last > quiet) or (stop and stop()):
                 break
     return np.concatenate(chunks), spoke
 

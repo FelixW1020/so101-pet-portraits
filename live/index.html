@@ -28,8 +28,16 @@
   #words { position: absolute; inset: 0; display: grid; align-items: center; padding: 0 9%; font-size: clamp(26px, 3.6vw, 54px); line-height: 1.1; letter-spacing: -.025em; font-weight: 600; text-wrap: balance; }
 
   #bar { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 16px; }
+  #bar { align-items: center; }
   #bar button { position: relative; padding: 6px 0; color: var(--soft); }
   #bar button:hover { color: var(--ink); }
+  #bar button:disabled { opacity: .4; cursor: default; }
+  #bar .voice { margin-left: auto; display: flex; align-items: center; gap: 22px; }
+  /* the ring grows with the voice, so it can be seen that the microphone hears */
+  #bar #speak { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 20px 0 16px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600;
+    box-shadow: 0 0 0 calc(var(--loud, 0) * 12px) rgb(217 45 32 / .2); transition: box-shadow .09s linear, background .15s; }
+  #bar #speak:hover { background: #000; color: #fff; } #bar #speak.listening, #bar #speak.listening:hover { background: var(--live); }
+  #speak svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; }
   #bar [aria-pressed=true] { color: var(--ink); font-weight: 600; box-shadow: 0 2px 0 var(--ink); border-radius: 0; }
   #bar .on::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--live); }
   #caption { margin-top: 10px; max-width: 68ch; min-height: 4.4em; color: var(--soft); }
@@ -47,7 +55,7 @@
   @media (max-width: 900px) {
     main { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 22px 18px 40px; align-content: start; }
     aside { display: contents; } aside > header { order: -1; } h2 { margin-top: 0; }
-    #paper p { font-size: 22px; } #caption { min-height: 0; }
+    #paper p { font-size: 22px; } #caption { min-height: 0; } #bar .voice { margin-left: 0; width: 100%; flex-direction: row-reverse; justify-content: flex-end; padding-top: 6px; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .fresh path { stroke-dasharray: 1 1.2; animation: draw var(--for) var(--at) ease-in-out both; }
@@ -62,8 +70,9 @@
       <div id="paper" hidden><p></p><svg viewBox="-4 -4 128 128" role="img"><g class="asked"></g><g class="drawn"></g></svg></div>
       <div id="words" hidden></div>
     </div>
-    <div id="bar" hidden><button data-view="drawing">Drawing</button><button data-view="table">Table camera</button><button data-view="gripper">Gripper camera</button></div>
-    <p id="caption"></p>
+    <div id="bar" hidden><button data-view="drawing">Drawing</button><button data-view="table">Table camera</button><button data-view="gripper">Gripper camera</button>
+      <span class="voice"><button id="another" hidden>Another drawing</button><button id="speak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Say an animal</span></button></span></div>
+    <p id="caption" aria-live="polite"></p>
   </section>
   <aside>
     <header><h1>A robot arm that draws the animal you say</h1><p id="status" role="status" hidden></p></header>
@@ -102,7 +111,8 @@ function words() {
   const { want, have } = drawing(), s = $("status");
   s.hidden = !now; s.className = now?.arm ? "busy" : "";
   s.textContent = now?.arm ? `The arm is drawing${have ? `: line ${have.lines.length}${want ? ` of ${want.lines.length}` : ""}` : ""}` : "Not drawing right now";
-  if (view === "drawing") $("caption").textContent = !want && !have ? "Nothing drawn yet." : want && have ? "Blue is the drawing asked for. Black is what the pencil has drawn." :
+  if (said) $("caption").textContent = said;
+  else if (view === "drawing") $("caption").textContent = !want && !have ? "Nothing drawn yet." : want && have ? "Blue is the drawing asked for. Black is what the pencil has drawn." :
     want ? `${want.lines.length} lines, ready for the arm. Asked for on ${when(want.at)}.` : `${have.lines.length} lines drawn with the pencil, begun on ${when(have.at)}.`;
 }
 
@@ -132,7 +142,7 @@ const button = (which, on) => document.querySelector(`[data-view=${which}]`).cla
 
 // -- what the big picture shows: "drawing", "table", "gripper" or the time of an update
 function show(v) {
-  view = v; turn++;
+  view = v; turn++; if (!busy()) said = "";
   const u = updates.find((x) => x.at === v), cam = v === "table" || v === "gripper";
   for (const b of document.querySelectorAll("#bar button, #list button")) { b.setAttribute("aria-pressed", b.dataset.view === v); b.classList.remove("on"); }
   $("stage").className = cam ? "camera" : ""; $("wait").hidden = $("cam").hidden = true;
@@ -141,7 +151,35 @@ function show(v) {
   words(); $("paper").hidden = !(v === "drawing" || (cam && (asked || drawn)));
   if (cam) { $("caption").textContent = v === "table" ? "Live from above the table, with the drawing in the corner." : "Live from the gripper, with the drawing in the corner."; watch(v); }
 }
-$("bar").onclick = $("list").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.view); };
+$("bar").onclick = $("list").onclick = (e) => { const b = e.target.closest("[data-view]"); if (b) show(b.dataset.view); };
+
+// -- the voice: one click, one sentence through the Mac's microphone, one drawing. The arm stays still.
+let voice = { phase: "off" }, said = "", asking = false;
+const busy = () => ["opening", "listening", "thinking"].includes(voice.phase);
+const SAYS = { opening: "Getting ready to listen…", listening: "Say an animal and what it does, like “a sleeping cat”.", thinking: "Working out what you said…", nothing: "I didn't catch that. Try again, a little closer to the Mac.",
+  silent: "The microphone gives no sound at all. Allow it in System Settings, Privacy & Security, Microphone, for the app that runs this page's server." };
+async function tell(what) {
+  try { const a = await fetch("/voice", { method: "POST", body: JSON.stringify({ do: what }) }); if (a.ok) voice = await a.json(); return a.ok; } catch { return false; }
+}
+function face() {
+  const b = $("speak"), on = voice.phase === "listening";
+  b.classList.toggle("listening", on); b.style.setProperty("--loud", on ? voice.level || 0 : 0); b.disabled = !!now?.arm || voice.phase === "opening" || voice.phase === "thinking";
+  b.lastElementChild.textContent = { opening: "Getting ready", listening: "Listening", thinking: "One moment" }[voice.phase] || "Say an animal";
+  $("another").hidden = !now?.request || busy() || view !== "drawing"; $("another").disabled = !!now?.arm;
+  said = SAYS[voice.phase] || (voice.phase === "unknown" ? `I heard ${quote(voice.heard)}. That isn't one of the ${voice.animals} animals I have drawings of. Try another.` : voice.phase === "error" ? "Listening failed: " + voice.error : "");
+}
+async function follow() {                                   // until the sentence has become a drawing
+  if (asking) return; asking = true;
+  while (busy()) { face(); words(); await new Promise((go) => setTimeout(go, 90)); voice = (await get("/voice")) || { phase: "error", error: "the page's server has stopped" }; }
+  await look(); face(); words(); asking = false;
+}
+$("speak").onpointerenter = () => { if (voice.phase === "off") tell("warm"); };
+$("speak").onclick = async () => {
+  if (voice.phase === "listening") return tell("stop");
+  if (view !== "drawing" && view !== "table" && view !== "gripper") show("drawing");
+  if (await tell("listen")) follow();
+};
+$("another").onclick = async () => { const was = now?.request?.id; if (await tell("another")) for (let i = 0; i < 30 && now?.request?.id === was; i++) { await new Promise((go) => setTimeout(go, 120)); await look(); } };
 $("more").onclick = () => { all = !all; list(); };
 function list() {
   $("list").replaceChildren(...updates.slice(0, all ? undefined : SHOWN).map((u) => {
@@ -157,7 +195,7 @@ async function news() {
   const u = await get("updates.json");
   if (u && JSON.stringify(u) !== JSON.stringify(updates)) { updates = u; list(); }
 }
-async function look() { now = await get("/now"); $("bar").hidden = !now; words(); if (now && (view === "table" || view === "gripper")) $("paper").hidden = !(asked || drawn); }
+async function look() { now = await get("/now"); $("bar").hidden = !now; face(); words(); if (now && (view === "table" || view === "gripper")) $("paper").hidden = !(asked || drawn); }
 (async () => {
   await Promise.all([news(), look()]);
   show(now?.request || now?.page || !updates.length ? "drawing" : updates[0].at);       // put on the web, the page has updates and no cameras

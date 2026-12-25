@@ -507,7 +507,8 @@ needed. The neatest settings, gaps closed and 7 % loose ends, reached 84.3 %: th
 *What the arm will draw from now on* (`speech/library.py`): as agreed in the plan, the winner is used. The library holds 28,065 traced drawings of 119 animals, 11 of the 12 "unseen" ones included.
 Only the leopard is missing.
 - *Matching by words instead of by the text model.* The tested lookup got the animal right but the pose only 69 % of the time ("a dromedary lying down" gave a standing one). Counting shared words, pose words three
-  times and moods half, finds the pose asked for 97 % of the time. Weights set on the tuning list; on the test list the judge gives 91.7 % with SigLIP choosing among 8, as good as before.
+  times and moods half, finds the pose asked for 97 % of the time. Weights set on the tuning list; on the test list the judge gives 94.4 % for the best match, and 91.7 % with SigLIP choosing among the best 8: no real
+  difference to the 92.1 % of the tested one. (Corrected at 09:40: this entry said the program lets SigLIP choose. It does not, it takes the best match.)
 - *My mistake, found by looking:* the first library file stored strokes as 16-bit numbers up to 1.0, but control points go up to 1.5. In 29 % of the drawings they wrapped round and drew lines across the page.
   Fixed, and all drawings compared with the originals (largest difference 0.004 mm). No score was affected; they used the original numbers.
 - *Heads at both ends:* the filter from last night misses them when only one eye was drawn. 28 camels, horses, goats and sheep were dropped by shape. A few good ones went too, and some bad ones surely remain.
@@ -523,6 +524,8 @@ Only the leopard is missing.
 `live/` is one page with one big picture: the drawing (blue asked for, black drawn, with "line 20 of 32" while the arm works), the table camera, the gripper camera, or an update. Updates are added with
 `node live/post.js "Title" "Text" [picture]`. A camera is open only while somebody looks at it, and only this Mac can open the page. Table camera about 12 pictures a second, gripper 15.
 - Tried in a headless browser with a pretend iPad; not yet with the real arm drawing.
+- *Voice* (09:40, `speech/voice.py`): "Say an animal" opens the Mac's microphone for one sentence and shows the drawing 3.5 s after the click for a short sentence, 6 s the first time while Whisper loads. An unknown
+  animal, silence and a blocked microphone each get their own message. The page cannot move the arm; that still takes `talk.py --arm` and a typed "go". Tested with recorded sentences in place of the microphone.
 - *Found on the way:* the arm's drawings were saved as "drawn by hand" because `rig.py` emptied the page a second time without a name. That also let anyone erase the page while the arm drew. Fixed; a drawing
   asked for in `talk.py` now carries its words as its name.
 - *To look at before the next arm session:* `check.py rig` fails 2 of 18 checks (touching five points, paper strokes up to 3.6 mm deep). The version before today's change fails the same two, so it is older.
