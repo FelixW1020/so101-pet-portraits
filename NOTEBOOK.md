@@ -3,9 +3,9 @@
 Every approach tried, including the ones that failed, and what replaced them.
 
 ## Where things stand (24 Dec 2026, late evening)
-- **The real arm draws on the real iPad.** One circle finished, three of its four quarters unbroken, 3.4 mm off in the middle of the
-  range and 6.9 mm at worst. The dog has not been drawn yet. Details: last entry.
-- **What limits it is the arm, not the stylus:** joint friction and sag. Next: the dog from the page's Home Screen version, then less shaking.
+- **The real arm drew its first whole dog on the real iPad:** 32 strokes, 4 minutes, no stop. Recognisable but boxy: 2.3 mm off the
+  nearest wanted line (median), 5.9 mm at worst. Before it one circle, 3.4 mm off (median). Details: last entry.
+- **What limits it is the arm, not the stylus.** The base motor sticks and turns curves into straight lines and steps. Next: the base at factory stiffness too.
 - The list below is from 23 Dec; where it says nothing has run on the real arm, that is no longer so.
 
 ### As of 23 Dec
@@ -345,8 +345,24 @@ too high. At 32 the hang was a steady 14 to 16 mm and all six taps worked at the
 - Faster helped most, probably because sticky joints jerk at low speed. Not proven: one run each.
 - Felix allowed more force, so the press may now go to 8 mm on the iPad, roughly 2 to 3 N (worked out from the sag, not measured).
 
-*The dog stopped at its first stroke.* The pencil skidded at about 104 mm/s as it landed, and Safari took that for its "leave full screen" gesture. The
-page can now run from the Home Screen, where Safari's gesture should not exist (not tried yet).
+*The dog stopped twice because Safari left full screen*, at its first stroke and then at its fourth. Safari takes a quick pencil stroke for its "leave full
+screen" gesture; the page then jumps up on the glass and the arm rightly stops. Going back to full screen after the first time was no fix, and I started again
+without one. Now the page never asks for full screen: it is placed on the glass itself, with Safari's bars counted in. The camera saw the tags within 0.1 mm of
+where they had been in full screen, so the calibration stayed valid.
+- The three finished strokes came out as long lines, off by 4.4, 1.8 and 1.8 mm (median).
+- Press: 8 mm on the first try (the pencil skidded at about 104 mm/s as it landed), 4.5 mm on the second. One try each, so this does not show which is better.
+- The elbow was at 61 C after about an hour; the program stops at 62. After six minutes away from the iPad, still
+  holding the pencil, it was at 52, and it stayed at 50 to 52 through the whole dog.
+
+*The whole dog, third try.* All 32 strokes, 74 pieces, 938 mm of line for 807 asked. Median 2.3 mm from the nearest wanted line, 90 % within 4.4, worst
+5.9. This measure is kind: it takes the nearest line, not the right one. 3 % of the wanted lines have nothing within 5 mm. The
+sketch comes from ControlSketch, which states no licence, so only the arm's own drawing is shown.
+
+![the first dog, as the iPad received it](docs/img/10_first_dog.png)
+
+- *Curves came out as straight lines and steps.* From the joint readings: the base motor covered 82 % of the turn it was asked for (median) and stood still in 67 % of
+  the readings where it should have moved. It lags by 0.6 deg, which is 3 mm at the pen. It was still at P 16: I had stiffened the shoulder, elbow and wrist and left the base out.
+- `arm/stiff.py` now sets the base as well. **Not tried on the arm yet.**
 
 *Known failures in the checks, left open:* an elbow zero 4 deg wrong, three joint zeros wrong at once (3.5 mm instead of 3), an elbow hanging 3.5 deg on
 paper, and the paper strokes at the new, further place (pen up to 0.4 mm above the paper). With very loose gears lines still break.

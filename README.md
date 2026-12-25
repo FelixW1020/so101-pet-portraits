@@ -3,8 +3,14 @@
 Work in progress. The goal: give a low-cost SO-101 robot arm a photo of any pet, and it draws the pet, **without anyone
 recording drawing demonstrations**. It should get better from its own drawings.
 
-**Status, 24 December 2026: first circle on the real iPad.** The arm finds the page by tapping it and has drawn one full circle,
-with gaps in one quarter and up to 7 mm off. It has not drawn a pet yet, and nothing is learned from the real drawings so far.
+**Status, 24 December 2026: first dog on the real iPad.** The arm finds the page by tapping it. It has drawn a circle and then a
+whole dog: 32 strokes in 4 minutes, recognisable but boxy, about 2 mm off the wanted lines and 6 mm at worst. The strokes came
+from an existing sketch, not yet from a photo, and nothing is learned from the real drawings so far.
+
+<img src="docs/img/10_first_dog.png" width="420" alt="a boxy line drawing of a standing dog, as the iPad received it from the arm">
+
+The first dog, redrawn from the points the iPad received. Many curves became straight lines, mostly because the motor in the arm's
+base sticks. Before it came the circles:
 
 ![three attempts at a circle: two stopped early, the third finished](docs/img/09_first_circles.png)
 
@@ -78,4 +84,4 @@ arm: check them before using them on yours.
 The first look at the iPad also needs a rough camera calibration, `projects/hand_video/camera.json`, which is not public yet.
 
 **Data:** the pet sketches used for training and testing come from ControlSketch (SwiftSketch). It states no licence, so its
-data, and pictures made from it, are not included here.
+data is not included here. The dog above is the arm's own drawing of one of those sketches.

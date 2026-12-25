@@ -62,9 +62,9 @@ class Screen:
         if not pads[0]["visible"]:
             raise RuntimeError("the page is not in front on the iPad")
         if not pads[0]["ready"]:
-            raise RuntimeError("the iPad's page is not ready to be drawn on: tap 'Tap for full screen', switch the eraser off, or close the sketches")
+            raise RuntimeError("the iPad's page is not ready to be drawn on: switch the eraser off, or close the sketches")
         if self.shape not in (None, [pads[0]["w"], pads[0]["h"]]):
-            raise RuntimeError("the page changed its size on the iPad, so it no longer lies where it was touched: did it leave full screen? Tap it back to full screen, then `rig.py touch --ipad`")
+            raise RuntimeError("the page changed its size on the iPad, so it no longer lies where it was touched: was the iPad turned, or the page zoomed? Put it back, then `rig.py touch --ipad`")
         return pads[0]
 
     def clear(self, name=""):
@@ -366,7 +366,7 @@ if __name__ == "__main__":
                     p = np.array(e["points"], float); mm = p[:, :2] * PAGE_MM
                     print(f"{e['kind']}: {len(p)} points, {np.linalg.norm(np.diff(mm, axis=0), axis=1).sum():.0f} mm long, from {mm[0].round(1)} to {mm[-1].round(1)} mm, width {p[:, 3].min():.1f}-{p[:, 3].max():.1f} mm", flush=True)
                 elif e["type"] == "screen":
-                    print(f"screen {e['w']} x {e['h']} points, full screen: {e['full']}", flush=True)
+                    print(f"screen {e['w']} x {e['h']} points, of which Safari's bars {e.get('bars', 0)}", flush=True)
             time.sleep(0.3)
     else:
         raise SystemExit(__doc__)

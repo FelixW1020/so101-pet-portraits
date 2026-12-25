@@ -7,14 +7,14 @@ Ctrl+C at any time: the pen lifts 2 cm and the arm holds. Last resort and the wa
 step 6, and in steps 8 and 9 `--press 0.45 --no-hold --speed 36`. At the end `stiff.py 16 GO`. Watch the elbow: 57 C after an hour, it stops at 62.
 
 **Before**
-- Open the page from the Home Screen (Safari: Share, Add to Home Screen), not in Safari: there a quick downward stroke leaves full screen.
+- Open the page in Safari and leave its bars showing. There is no full screen: Safari would leave it at a quick stroke of the arm.
 - iPad flat on the table, long side across the arm's front, the edge marked with triangles nearest the arm. The middle of the screen 26.5 cm in front of the arm's turning axis. Something non-slip under it.
 - **Auto-Lock off** (Settings, Display & Brightness, Auto-Lock, Never): the page cannot keep the screen on by itself. Brightness about half (a bright screen blinds the camera). The page open on the iPad only, not on the Mac as well. Hand and sleeve off the glass while the arm draws.
 - `cd ~/so101/projects/pet_portraits/arm; source ~/so101/config.sh`
 
 | # | Command | What happens | By hand |
 |---|---|---|---|
-| 1 | `node ../ipad/server.js` in its own window | Serves the page | On the iPad open `http://<Mac's address>:8766`, tap "full screen". Measure the 100 mm bar with a ruler: if it is not 100, add `?pxmm=` (5.197 x 100 / your number) to the address |
+| 1 | `node ../ipad/server.js` in its own window | Serves the page | On the iPad open `http://<Mac's address>:8766`. Measure the 100 mm bar with a ruler: if it is not 100, add `?pxmm=` (5.197 x 100 / your number) to the address |
 | 2 | `$PY ipad.py watch` | Prints strokes | Draw with a finger, then with the stylus. Does each stroke arrive in one piece? Then Ctrl+C |
 | 3 | `$PY rig.py handoff GO`, `release GO`, lay the stylus in, `grip GO` | As with the marker | Tape round jaws and stylus |
 | 4-5 | **Instead of steps 4 and 5:** `$PY byhand.py GO` | Four motors go loose after a countdown on the iPad; the jaws and the roll keep holding. Eight rings appear on the iPad | Hold the arm with both hands BEFORE it starts. Put the stylus on each ring, hold still for a second, lift. Then go on with step 6 |
@@ -26,7 +26,7 @@ step 6, and in steps 8 and 9 `--press 0.45 --no-hold --speed 36`. At the end `st
 | 9 | `$PY draw.py paper ../data/ipad_dog.npy --ipad GO` | The dog, 32 strokes, about 5 min | Watch |
 | 10 | `handoff GO`, `release GO`, stylus out, `park GO` | Folds | |
 
-Do not leave full screen after step 6: the page would move on the glass (the arm then refuses to draw).
+Do not turn the iPad or zoom the page after step 6: the page would move on the glass (the arm then refuses to draw).
 If the iPad gets pushed: step 5 again. For three hours after step 6 the tags alone give its exact place, as long as the CAMERA stays where it is.
 Tilting the camera or moving it back is noticed; walking it round the iPad is not. If in doubt, repeat step 6.
 Every run leaves the true strokes as `*.strokes.json` in its folder in `out/`, and all of them in `../runs/ipad/strokes.jsonl`.

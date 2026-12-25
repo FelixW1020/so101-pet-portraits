@@ -709,7 +709,7 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
             sys.exit("No ink on the iPad: setup.json says a brush is in the jaws.")
         cam = Screen(); cam.clear(info.get("name") or "drawing")                    # before the arm wakes up: is the page there at all?
         if cam.shape != s.screen and a.mode == "paper":
-            sys.exit(f"The iPad's page was {s.screen} points when it was touched and is {cam.shape} now, so it lies elsewhere on the glass: full screen again, or `rig.py touch --ipad`.")
+            sys.exit(f"The iPad's page was {s.screen} points when it was touched and is {cam.shape} now, so it lies elsewhere on the glass: `rig.py touch --ipad` again.")
     elif not a.no_photo:
         from photo import Camera
         cam = Camera(scale=a.bar / 100)

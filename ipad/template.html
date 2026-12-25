@@ -7,7 +7,6 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
-  #go { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 20px 36px; font: 22px -apple-system, sans-serif; border: 0; border-radius: 14px; background: #111; color: #fff; }
   .tool { position: fixed; padding: 0; font: 17px -apple-system, sans-serif; border: 0; border-radius: 9px; background: #b9b9b9; color: #333; touch-action: manipulation; }
   .tool.on { background: #333; color: #eee; } .tool:disabled { opacity: 0.4; }
   #sketches { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #dcdcdc; }
@@ -15,13 +14,16 @@
 <!-- between the tags, with a free edge of 5 mm or more round each tag, and away from the edge nearest the arm -->
 <button class="tool" id="rub" data-at="-87 23.7">Eraser</button><button class="tool" id="undo" data-at="-87 34.3">Undo</button>
 <button class="tool" id="all" data-at="87 23.7">Erase all</button><button class="tool" id="show" data-at="87 34.3">Sketches</button>
-<button id="go">Tap for full screen</button>
 <script>
 // Everything is in mm from the middle of the screen, x right, y down; strokes are reported as fractions of the
 // 120 mm drawing square, like the paper version. The TOP edge of the screen lies nearest the arm.
 // An 11-inch iPad has 264 pixels an inch and 2 pixels a point: 132 points an inch. The 100 mm bar checks it.
 const PXMM = Number(new URLSearchParams(location.search).get("pxmm")) || 132 / 25.4;
 const TAGS = /*TAGS*/[], TAG_MM = /*TAG_MM*/0, PAGE = 120;
+// The page never asks for full screen: Safari leaves it at a quick stroke, the arm's included, and everything would move (24 Dec).
+// Instead all is placed on the GLASS: Safari's bars lie along the top edge, so the middle of the glass is TALL / 2 above the page's lower edge.
+const TALL = Number(new URLSearchParams(location.search).get("tall")) || (navigator.maxTouchPoints > 1 ? Math.min(screen.width, screen.height) : 0);
+const high = () => (TALL && innerWidth > innerHeight ? Math.max(TALL, innerHeight) : innerHeight), midY = () => innerHeight - high() / 2;
 const cv = document.getElementById("ink"), g = cv.getContext("2d");
 const $ = (id) => document.getElementById(id);
 let state = { clear: 0, width: 1.2, paper: "#c8c8c8" }, strokes = [];      // a stroke: its points, with .id, and .off once it is erased
@@ -49,14 +51,14 @@ async function flush() {
 function setup() {
   const d = devicePixelRatio || 1;
   cv.width = innerWidth * d; cv.height = innerHeight * d;
-  g.setTransform(PXMM * d, 0, 0, PXMM * d, innerWidth * d / 2, innerHeight * d / 2);
+  g.setTransform(PXMM * d, 0, 0, PXMM * d, innerWidth * d / 2, midY() * d);
   for (const b of document.querySelectorAll(".tool")) {
     const [x, y] = b.dataset.at.split(" ").map(Number), w = 28, h = 9;
-    Object.assign(b.style, { left: innerWidth / 2 + (x - w / 2) * PXMM + "px", top: innerHeight / 2 + (y - h / 2) * PXMM + "px", width: w * PXMM + "px", height: h * PXMM + "px" });
+    Object.assign(b.style, { left: innerWidth / 2 + (x - w / 2) * PXMM + "px", top: midY() + (y - h / 2) * PXMM + "px", width: w * PXMM + "px", height: h * PXMM + "px" });
   }
 }
 function redraw() {
-  const W = innerWidth / PXMM, H = innerHeight / PXMM;
+  const W = innerWidth / PXMM, H = high() / PXMM;
   g.fillStyle = state.paper; g.fillRect(-W / 2, -H / 2, W, H);
   g.strokeStyle = "#a4a4a4"; g.lineWidth = 0.2; g.strokeRect(-PAGE / 2, -PAGE / 2, PAGE, PAGE);
   g.fillStyle = "#000";
@@ -79,7 +81,7 @@ function segment(a, b) {
 }
 function point(e) {
   const pen = e.pointerType === "pen";
-  return [(e.clientX - innerWidth / 2) / PXMM / PAGE + 0.5, (e.clientY - innerHeight / 2) / PXMM / PAGE + 0.5,
+  return [(e.clientX - innerWidth / 2) / PXMM / PAGE + 0.5, (e.clientY - midY()) / PXMM / PAGE + 0.5,
           pen ? e.pressure : null, pen ? 0.5 + 3.5 * e.pressure : state.width, Math.round((performance.timeOrigin + e.timeStamp) * 10) / 10]
     .map((v, k) => (v === null || k === 4 ? v : Math.round(v * 1e5) / 1e5));
 }
@@ -110,7 +112,7 @@ $("undo").addEventListener("click", () => { const d = done.pop(); if (d) tell(d.
 $("all").addEventListener("click", async () => { rub(false); try { await fetch("/erase", { method: "POST" }); } catch {} });        // the next poll empties the page
 $("show").addEventListener("click", () => { rub(false); const f = document.createElement("iframe"); f.id = "sketches"; f.src = "/gallery#page"; document.body.append(f); });
 addEventListener("message", (e) => { if (e.origin === location.origin && e.data === "close") $("sketches")?.remove(); });
-const ready = () => !$("go") && !rubbing && !$("sketches");
+const ready = () => !rubbing && !$("sketches");
 
 function down(e) {
   if (e.target.closest?.("button, iframe")) return;
@@ -140,10 +142,10 @@ function up(e) {
   live.delete(e.pointerId);
   post([{ type: "stroke", id: s.id, kind: e.pointerType, ended: e.type, clear: state.clear, columns: ["x", "y", "pressure", "width_mm", "t_ms"], points: s }]);
 }
-const report = () => post([{ type: "screen", w: innerWidth, h: innerHeight, dpr: devicePixelRatio, px_per_mm: PXMM, full: !!(document.fullscreenElement || document.webkitFullscreenElement) }]);
+const report = () => post([{ type: "screen", w: innerWidth, h: high(), bars: high() - innerHeight, dpr: devicePixelRatio, px_per_mm: PXMM, full: !!(document.fullscreenElement || document.webkitFullscreenElement) }]);
 async function poll() {
   try {
-    const s = await (await fetch(`/state?page=${PAGE_ID}&ready=${ready() ? 1 : 0}&visible=${document.visibilityState === "visible" ? 1 : 0}&w=${innerWidth}&h=${innerHeight}`, { cache: "no-store" })).json();
+    const s = await (await fetch(`/state?page=${PAGE_ID}&ready=${ready() ? 1 : 0}&visible=${document.visibilityState === "visible" ? 1 : 0}&w=${innerWidth}&h=${high()}`, { cache: "no-store" })).json();
     if (JSON.stringify(s) !== JSON.stringify(state)) {
       if (s.clear !== state.clear) { strokes = []; done = []; live.clear(); }
       if (s.clear !== state.clear || s.busy) rub(false);
@@ -163,15 +165,6 @@ addEventListener("pointerdown", down, { passive: false }); addEventListener("poi
 addEventListener("pointerup", up); addEventListener("pointercancel", up);
 for (const t of ["touchmove", "gesturestart", "contextmenu"]) addEventListener(t, (e) => e.preventDefault(), { passive: false });
 addEventListener("resize", () => { setup(); redraw(); report(); });
-// Opened from the Home Screen it fills the screen by itself. Safari's own full screen ends at a quick downward drag, the arm's included (24 Dec).
-const APP = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-if (APP) $("go").textContent = "Tap to start";
-document.getElementById("go").addEventListener("click", async (e) => {
-  const el = document.documentElement;
-  if (!APP) try { await (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen()); } catch {}
-  try { await navigator.wakeLock.request("screen"); } catch {}
-  e.target.remove(); setup(); redraw(); report();
-});
 if (location.hash === "#selftest") {                 // a bad network: two posts get lost, and of one only the answer
   const real = window.fetch; let n = 0;
   window.fetch = async (u, o) => {
@@ -184,10 +177,9 @@ if (location.hash === "#selftest") {                 // a bad network: two posts
   };
 }
 setup(); redraw(); report(); poll();
-if (location.hash.startsWith("#selftest")) $("go").remove();
 if (location.hash === "#selftest-tools") (async () => {        // three lines: rub out the middle one, take that back, take the third back; then a new page
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const fire = (t, x, y) => cv.dispatchEvent(new PointerEvent(t, { clientX: innerWidth / 2 + x * PXMM, clientY: innerHeight / 2 + y * PXMM, bubbles: true, pointerId: 5, pointerType: "touch" }));
+  const fire = (t, x, y) => cv.dispatchEvent(new PointerEvent(t, { clientX: innerWidth / 2 + x * PXMM, clientY: midY() + y * PXMM, bubbles: true, pointerId: 5, pointerType: "touch" }));
   const line = (x0, y0, x1, y1) => { fire("pointerdown", x0, y0); for (let i = 1; i <= 20; i++) fire("pointermove", x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * i / 20); fire("pointerup", x1, y1); };
   await wait(400);
   for (const y of [-30, 0, 30]) line(-40, y, 40, y);
@@ -197,7 +189,7 @@ if (location.hash === "#selftest-tools") (async () => {        // three lines: r
   line(-40, -40, 40, 40); line(-40, 40, 40, -40);
 })();
 if (location.hash === "#selftest") {                 // a made-up Pencil stroke, a finger stroke, and a very long one
-  const at = (x, y) => ({ clientX: innerWidth / 2 + x * PXMM, clientY: innerHeight / 2 + y * PXMM, bubbles: true });
+  const at = (x, y) => ({ clientX: innerWidth / 2 + x * PXMM, clientY: midY() + y * PXMM, bubbles: true });
   const fire = (t, x, y, id, kind, pressure) => cv.dispatchEvent(new PointerEvent(t, { ...at(x, y), pointerId: id, pointerType: kind, pressure }));
   fire("pointerdown", -40, -30, 1, "pen", 0.05);
   for (let i = 1; i <= 40; i++) fire("pointermove", -40 + 2 * i, -30 + 10 * Math.sin(i / 8), 1, "pen", 0.5 - 0.45 * Math.cos(i / 40 * 2 * Math.PI));
