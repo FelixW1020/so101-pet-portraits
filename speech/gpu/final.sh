@@ -34,7 +34,7 @@ import json
 from animals import UNSEEN
 print(*(s.strip() for s in open('$O/texts/tune.jsonl') if json.loads(s)['animal'] not in UNSEEN), sep='\n')" > $O/texts/tune_seen.jsonl
 all=()
-for w in $(cd $O/$name && ls best.pt step_*.pt | tail -6); do
+for w in best.pt $(cd $O/$name && ls step_*.pt | tail -3); do
   [ -f $O/${name}_tune/$w/scores.json ] || $P evaluate.py score --texts $O/texts/tune_seen.jsonl --ckpt $O/$name/$w --guidance 2 3 --join 0 6 --tries 1 8 --out $O/${name}_tune/$w | grep "guidance"
   all+=("$w=$O/${name}_tune/$w/scores.json")
 done

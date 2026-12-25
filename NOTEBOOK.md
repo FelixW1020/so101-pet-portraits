@@ -464,3 +464,5 @@ Felix changed the goal: say an animal, and the arm draws it. The brush plan is k
   (`choose.py`): among all settings within 2 points of the best score on the tuning list, take the one with the fewest loose ends.
 - *Did not help:* steering away from an earlier, weaker checkpoint ("autoguidance": 57 to 68 %, no neater), and blurring a finished sketch to let the model redraw it (62 to 72 %, 28 to 32 % loose ends).
 - The amount of data looks like the limit now: two quite different recipes end at the same score.
+- *Gap closing repaired:* it used the same 6 mm reach on a 9 mm eyebrow as on the back of a horse and tangled faces. Limited to 35 % of the shorter stroke's length it costs nothing any more
+  (judge 71.0 % against 70.8 % without, loose ends 11 % against 35 %; three sketches per text, tuning list).

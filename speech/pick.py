@@ -2,6 +2,8 @@
 and it never sees which animal list the judge uses."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import cv2
 import numpy as np
 import torch
@@ -10,7 +12,8 @@ import torch.nn.functional as F
 import net  # noqa: F401  sets the import path for the next line
 from data import curve  # ../artist
 
-NAME = "google/siglip2-so400m-patch14-384"
+HERE = Path(__file__).resolve().parent.parent / "runs/speech/picker"      # a 16-bit copy, half the size, if there is one
+NAME = str(HERE) if HERE.exists() else "google/siglip2-so400m-patch14-384"
 
 
 def quick(ctrl, side, width_mm=1.2, more=2):

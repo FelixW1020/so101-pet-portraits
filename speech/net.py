@@ -191,6 +191,9 @@ def sample(model, feats, steps=50, guidance=1.0, gen=None):
         x = x + (x1 - x) / (steps - i)
 
 
+FINE = 0.35  # join() closes no gap longer than this share of the shorter stroke
+
+
 def join(ctrl, n, reach=5.0):
     """Closes small gaps in finished drawings (B, 32, 4, 2): line ends within `reach` mm of each other move to their common middle, and
     an end that finds no other end but a line within 0.7 reach moves onto it. The control point next to an end moves along,
@@ -205,6 +208,7 @@ def join(ctrl, n, reach=5.0):
         d = torch.cdist(e, e)
         d[(own[:, None] == own) & (length[:, None] < 4 * r)] = 9.0                   # a short stroke must not close on itself,
         d.fill_diagonal_(9.0)
+        d[d > FINE * torch.minimum(length[:, None], length)] = 9.0                   # small strokes, as in a face, only close small gaps
         group = list(range(2 * k))
         for f in d.flatten().argsort().tolist():
             i, j = divmod(f, 2 * k)
@@ -226,7 +230,7 @@ def join(ctrl, n, reach=5.0):
                 line = curve(c).clone()
                 line[own[m[0]]] = 9.0
                 gap = (line.flatten(0, 1) - e[m[0]]).norm(dim=-1)
-                if gap.min() < 0.7 * r:
+                if gap.min() < min(0.7 * r, FINE * length[m[0]]):
                     new[m[0]] = line.flatten(0, 1)[gap.argmin()]
         move = (new - e).view(k, 2, 2)
         c[:, 0] += move[:, 0]; c[:, 1] += move[:, 0]; c[:, 2] += move[:, 1]; c[:, 3] += move[:, 1]
