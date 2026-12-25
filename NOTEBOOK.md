@@ -424,3 +424,23 @@ Felix changed the goal: say an animal, and the arm draws it. The brush plan is k
   judge took 1.3 s on the rented machine's processor (0.1 s on the Mac), so scoring would have needed hours. Denormal numbers were not the cause; on the GPU it takes 0.03 s and the
   pictures differ by at most 1 grey level.
 - The judge (CLIP) named 29 of 30 real traced drawings correctly, so the 80 % pass mark is within reach of a good model.
+
+*Pilot training* (25 Dec, 02:25 to 03:30, beside the drawing of the pictures): 7,758 traced drawings, 40,000 steps. All numbers are on the tuning list, never on the test list.
+
+| 216 new descriptions of seen animals | Right animal among 10 |
+|---|---|
+| artist, weights with the lowest held-back loss (step 15,000), guidance 3 | 75.0 % |
+| artist, weights of the last step, guidance 3 | 70.4 % |
+| rival: the closest training drawing of any animal | 77.8 % |
+| rival: the closest training drawing of the same animal | **95.4 %** |
+| the real drawings | 95.8 % |
+
+- *It learns, and it overfits.* From step 15,000 on, the loss on held-back drawings rose from 1.40 to 3.56 while the loss on training drawings fell to 0.27. The later weights draw surer lines but
+  follow the words less.
+- *What is wrong with the sketches:* pose and proportions are fine, but lines that should meet do not, and faces are scribbles.
+- *The simple rival is strong.* Looking up the closest existing drawing of the same animal is nearly as good as the real thing. For the 12 unseen animals nothing works yet (artist 26 to 31 %, rival 31 %).
+- *Changes under test:* distort the drawings more (stretch, slant, smooth waves), more dropout and weight decay, a penalty for line ends that should meet; and after sampling, closing gaps up to
+  6 mm and letting SigLIP 2 pick the best of 8 sketches (SigLIP is not the judge).
+- *Best of 8 helps, closing gaps does not* (first pilot's weights, tuning list): at guidance 2 the judge names 70.8 % of first sketches and 81.9 % of the best of 8; for unseen animals 26 and 36 %.
+  Closing gaps looks neater to the eye but scored 1 to 7 points lower in three of four comparisons, so it is off unless the final weights say otherwise. (Its first version also merged the
+  halves of small eyes into a point.)

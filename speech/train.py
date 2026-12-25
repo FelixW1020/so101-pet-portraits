@@ -50,6 +50,9 @@ def parse(argv=None):
     ap.add_argument("--dim", type=int, default=384)
     ap.add_argument("--depth", type=int, default=8)
     ap.add_argument("--drop", type=float, default=0.1)
+    ap.add_argument("--warp", type=float, default=0.0, help="how strongly to distort drawings, 0 to 1")
+    ap.add_argument("--joint", type=float, default=0.0, help="weight of the penalty for line ends that should meet and do not")
+    ap.add_argument("--decay", type=float, default=0.01)
     ap.add_argument("--encoder", default="google/flan-t5-base", help="Hugging Face name or local folder")
     ap.add_argument("--log-every", type=int, default=100)
     ap.add_argument("--save-every", type=int, default=5000)
@@ -158,17 +161,25 @@ class Phrases:
         return self.bank[at].float() * real[..., None], real
 
 
-def augment(ctrl, n, sided):
+def augment(ctrl, n, sided, warp=0.0):
     """Mirror (not when the text says left or right), turn by up to 10 degrees, shrink to 80-100% and shift by up to
     7 mm, inside the margin. Strokes that end up too small for the arm grow back to the smallest size, as the
-    tracing does: eyes stay 5 mm across when the animal shrinks."""
+    tracing does: eyes stay 5 mm across when the animal shrinks.
+    warp > 0 also stretches and slants the drawing by up to 12% and bends it by smooth waves of about 2.5 mm (at warp 1). Every
+    line end moves with the place it is at, so lines that met still meet."""
     B, dev, used = len(ctrl), ctrl.device, slots(n)[..., None, None]
     r = lambda *s: torch.rand(*s, device=dev)
     flip = torch.where((r(B) < 0.5) & ~sided, -1.0, 1.0)
     ang = math.radians(10) * (2 * r(B) - 1)
     cos, sin = torch.cos(ang), torch.sin(ang)
     R = torch.stack([torch.stack([cos * flip, -sin], -1), torch.stack([sin * flip, cos], -1)], -2)
-    c = torch.einsum("bij,bnkj->bnki", R, ctrl - 0.5)
+    c = ctrl - 0.5
+    if warp:
+        wave = 9.4 * (r(B, 4, 2) - 0.5)                                          # up to 0.75 waves across the page, each way
+        c = c + warp * 0.0104 * (torch.sin(torch.einsum("bnkj,bwj->bnkw", c, wave) + 6.2832 * r(B, 1, 1, 4))[..., None] * torch.randn(B, 1, 1, 4, 2, device=dev)).sum(-2)
+        sx, sy, slant = (0.24 * warp * (r(B) - 0.5) for _ in range(3))
+        R = R @ torch.stack([torch.stack([1 + sx, slant], -1), torch.stack([torch.zeros_like(sx), 1 + sy], -1)], -2)
+    c = torch.einsum("bij,bnkj->bnki", R, c)
     p = curve(c)
     lo, hi = torch.where(used, p, 9.0).amin((1, 2)), torch.where(used, p, -9.0).amax((1, 2))
     s = torch.minimum(0.8 + 0.2 * r(B), (1 - 2 * MARGIN) / (hi - lo).amax(-1))[:, None]  # turned, it may need to shrink more
@@ -296,7 +307,7 @@ def main(argv=None, stop=None):
 
     model = TextArtist(width, a.dim, a.depth, max(1, a.dim // 64), a.drop).to(dev)
     ema = copy.deepcopy(model).requires_grad_(False)
-    opt = torch.optim.AdamW(model.parameters(), a.lr, betas=(0.9, 0.99), weight_decay=0.01, fused=cuda)
+    opt = torch.optim.AdamW(model.parameters(), a.lr, betas=(0.9, 0.99), weight_decay=a.decay, fused=cuda)
     warm_up = max(1, min(1000, a.steps // 10))
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1, (s + 1) / warm_up) * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * min(1, s / a.steps)))))
     start, best = 0, math.inf
@@ -312,7 +323,7 @@ def main(argv=None, stop=None):
         few = a.batch if step <= a.warm_steps else round(a.doodles * a.batch) if a.warm else 0  # doodles in this batch
         pick = [torch.randint(m, (k,), device=dev) + o for m, k, o in ((sizes[0], a.batch - few, 0), (sizes[1], few, sizes[0])) if k]
         i = torch.cat(pick)
-        return text.batch(i), augment(train.ctrl[i], train.n[i], sided[i]), train.n[i]
+        return text.batch(i), augment(train.ctrl[i], train.n[i], sided[i], a.warp), train.n[i]
 
     net = model
     if cuda:
@@ -322,7 +333,7 @@ def main(argv=None, stop=None):
     total, since, t0 = 0.0, start, time.time()
     for step in range(start + 1, a.steps + 1):
         torch.manual_seed(a.seed * 1_000_003 + step)  # chance depends only on the step, so a resumed run repeats exactly
-        loss = flow_loss(net, *batch(step))
+        loss = flow_loss(net, *batch(step), joint=a.joint)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         grad = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

@@ -4,11 +4,11 @@ animal in each drawing among 10: the right one and 9 drawn at random, the same 9
     python evaluate.py texts --data DRAWINGS UNSEEN --out TEXTS            # two lists of held-back descriptions
     python evaluate.py score --texts TEXTS/tune.jsonl --ckpt best.pt --guidance 1 2 3 4 --out OUT_TUNE
     python evaluate.py score --texts TEXTS/test.jsonl --ckpt best.pt --guidance BEST --data DRAWINGS UNSEEN \\
-                             --set "traced picture=FOLDER" --out OUT_TEST
+                             --join 0 --tries 8 --set "traced picture=FOLDER1,FOLDER2" --out OUT_TEST
 
-Choose the guidance on tune.jsonl and report test.jsonl, or the choice flatters the model. Every method gives one
-drawing for each text, its first. Methods:
-  model     the trained artist, at each guidance given
+Choose the settings on tune.jsonl and report test.jsonl, or the choice flatters the model. Every method gives one
+drawing for each text: its first, or with "best of" the one that SigLIP 2 (pick.py) prefers. Methods:
+  model     the trained artist, at each guidance, gap closing and number of tries given
   nearest   rival 1: the training drawing whose description is closest to the text, among all of them and among those
             of the same animal, which is what a lookup in the program would do
   --set     rival 2 or any other: a folder in the shared format; a text it has no drawing for counts as wrong
@@ -27,9 +27,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from net import Words, load, sample  # sets the import path for the lines below
+from net import Words, join, load, sample  # sets the import path for the lines below
 from animals import ANIMALS, article
 from data import draw  # ../artist
+from pick import Picker
 from train import Drawings, barred, sheet
 
 GROUP = {"new": "seen animal, new description", "unseen": "unseen animal", None: "description trained on"}
@@ -69,11 +70,21 @@ class Judge:
 
 
 # ---------------------------------------------------------------- methods: texts -> strokes (N, 32, 4, 2), counts (N,)
-def by_model(ckpt, texts, guidance, device, seed=0):
+def by_model(ckpt, texts, guidance, device, seed=0, tries=1):
+    """The first `tries` sketches of each text: a list of (strokes (N, 32, 4, 2), counts (N,))."""
     model, name = load(ckpt, device)
-    enc = Words(name).to(device)
-    out = [sample(model, enc(texts[i:i + 64]), guidance=guidance, gen=torch.Generator(device).manual_seed(seed + i)) for i in range(0, len(texts), 64)]
-    return torch.cat([c.cpu() for c, _ in out]), torch.cat([n.cpu() for _, n in out])
+    enc, every = Words(name).to(device), []
+    feats = [enc(texts[i:i + 128]) for i in range(0, len(texts), 128)]
+    for k in range(tries):
+        out = [sample(model, f, guidance=guidance, gen=torch.Generator(device).manual_seed(seed + 128 * i + 100_003 * k)) for i, f in enumerate(feats)]
+        every.append((torch.cat([c.cpu() for c, _ in out]), torch.cat([n.cpu() for _, n in out])))
+    return every
+
+
+def best_of(every, texts, picker):
+    """The sketch of each text that the picker likes best."""
+    best = torch.stack([picker.fit(list(zip(c, n)), texts) for c, n in every]).argmax(0).tolist()
+    return torch.stack([every[k][0][i] for i, k in enumerate(best)]), torch.stack([every[k][1][i] for i, k in enumerate(best)])
 
 
 def by_nearest(train, items, device, encoder="google/flan-t5-base"):
@@ -160,17 +171,28 @@ def score(a):
     if odd:
         raise SystemExit(f"not among the 120 animals: {sorted(odd)}")
     texts, group = [it["text"] for it in items], [barred(it) for it in items]
-    got = {}  # method -> strokes, counts
+    got, picker = {}, None  # method -> strokes, counts
     for g in a.guidance if a.ckpt else []:
-        got[f"model, guidance {g:g}"] = by_model(a.ckpt, texts, g, a.device)
+        raw = by_model(a.ckpt, texts, g, a.device, tries=max(a.tries))
+        for reach in a.join:
+            every = [join(c, n, reach) if reach else (c, n) for c, n in raw]
+            for tries in a.tries:
+                if tries > 1 and picker is None:
+                    picker = Picker(a.device)
+                name = f"model, guidance {g:g}" + (f", join {reach:g}" if reach else "") + (f", best of {tries}" if tries > 1 else "")
+                got[name] = best_of(every[:tries], texts, picker) if tries > 1 else every[0]
     if a.data:
         train, new, unseen = Drawings.read(*a.data).split()
         got["nearest"], got["nearest, same animal"] = by_nearest(train, items, a.device)
         real = Drawings(new.items + unseen.items, torch.cat([new.ctrl, unseen.ctrl]), torch.cat([new.n, unseen.n]))
         got["real"] = by_set(real, items)
     for s in a.set:
-        name, _, root = s.partition("=")
-        got[name] = by_set(Drawings.read(root), items)
+        name, _, roots = s.partition("=")
+        every = [by_set(Drawings.read(root), items) for root in roots.split(",")]
+        got[name] = every[0]
+        if len(every) > 1:
+            picker = picker or Picker(a.device)
+            got[f"{name}, best of {len(every)}"] = best_of(every, texts, picker)
     judge = Judge(a.device)
     right = {m: judge.right(c, n, items) for m, (c, n) in got.items()}
     out, first = {}, next(iter(got))
@@ -186,7 +208,7 @@ def score(a):
             lo, hi = interval(x, names)
             row = dict(right=round(x.mean(), 4), low=round(lo, 4), high=round(hi, 4), texts=len(i), empty=int((n[i] == 0).sum()),
                        strokes=round(float(n[i].float().mean()), 1))
-            line = f"  {m:24s} {100 * x.mean():5.1f}%  (95%: {100 * lo:.1f} to {100 * hi:.1f})  {row['strokes']} strokes, {row['empty']} empty, {len(i)} texts"
+            line = f"  {m:40s} {100 * x.mean():5.1f}%  (95%: {100 * lo:.1f} to {100 * hi:.1f})  {row['strokes']} strokes, {row['empty']} empty, {len(i)} texts"
             if m != first:
                 lo, hi = resample(right[first][i] - x, names)
                 row["first_minus_this"] = [round(v, 4) for v in ((right[first][i] - x).mean(), lo, hi)]
@@ -215,8 +237,10 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--ckpt")
     p.add_argument("--guidance", type=float, nargs="+", default=[1.0])
+    p.add_argument("--join", type=float, nargs="+", default=[0.0], help="close gaps up to this many mm; several values are compared")
+    p.add_argument("--tries", type=int, nargs="+", default=[1], help="sketches per text, of which SigLIP 2 picks one; several values are compared")
     p.add_argument("--data", nargs="+", help="the set trained on, its held-back drawings included, and any set of unseen animals")
-    p.add_argument("--set", action="append", default=[], metavar="NAME=FOLDER")
+    p.add_argument("--set", action="append", default=[], metavar="NAME=FOLDER[,FOLDER...]", help="several folders: the first alone, and the best of all by the same picker")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
     p.set_defaults(run=score)
     a = ap.parse_args(argv)

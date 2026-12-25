@@ -108,7 +108,7 @@ def slots(n):
     return torch.arange(N_STROKES, device=n.device) < n[:, None]
 
 
-def flow_loss(model, feats, ctrl, n, hide=0.1, gen=None):
+def flow_loss(model, feats, ctrl, n, hide=0.1, gen=None, joint=0.0):
     """As in ../artist/model.py: t = 0 is noise, t = 1 the drawing, and the weight 1 / (1 - t)^2, capped at 25,
     turns the error in the finished drawing into the error in the flow's velocity."""
     B, dev, used = len(ctrl), ctrl.device, slots(n)
@@ -124,6 +124,14 @@ def flow_loss(model, feats, ctrl, n, hide=0.1, gen=None):
     line = SCALE ** 2 * (curve(to_ctrl(pred[..., :8])) - curve(ctrl)).square().mean((2, 3))
     err = ((place + line) * used).sum(1) / used.sum(1).clamp_min(1)    # each drawing counts the same, however few its strokes
     err = err + 0.25 * (pred[..., 8] - x1[..., 8]).square().mean(1)    # one number against sixteen: enough to be learned, not to lead
+    if joint:   # ends of different strokes that lie within 2 mm of each other: their places relative to each other
+        ends = lambda c: c[:, :, [0, 3]].flatten(1, 2)
+        own, live = torch.arange(2 * N_STROKES, device=dev) // 2, used.repeat_interleave(2, 1)
+        a, b = ends(ctrl), ends(to_ctrl(pred[..., :8]))
+        gap = a[:, :, None] - a[:, None]
+        meet = (gap.square().sum(-1) < (2 / PAGE_MM) ** 2) & (own[:, None] != own) & live[:, :, None] & live[:, None]
+        off = (b[:, :, None] - b[:, None] - gap).square().mean(-1)
+        err = err + joint * SCALE ** 2 * (off * meet).sum((1, 2)) / meet.sum((1, 2)).clamp_min(1)
     return (err / (1 - t).clamp_min(0.2).square()).mean()
 
 
@@ -181,6 +189,49 @@ def sample(model, feats, steps=50, guidance=1.0, gen=None):
             return tidy(to_ctrl(p[..., :8]), p[..., 8] > 0)
         x1 = torch.cat([p[..., :8] * ((p[..., 8:] + 1) / 2).clamp(0, 1), p[..., 8:]], -1)
         x = x + (x1 - x) / (steps - i)
+
+
+def join(ctrl, n, reach=5.0):
+    """Closes small gaps in finished drawings (B, 32, 4, 2): line ends within `reach` mm of each other move to their common middle, and
+    an end that finds no other end but a line within 0.7 reach moves onto it. The control point next to an end moves along,
+    so the line keeps its direction there."""
+    out, r = ctrl.clone().cpu(), reach / PAGE_MM
+    for c, k in zip(out, n.tolist()):
+        if k < 1:
+            continue
+        c = c[:k]
+        e, length = c[:, [0, 3]].flatten(0, 1), size(c)[0].repeat_interleave(2)      # e[2i], e[2i + 1]: the ends of stroke i
+        own = torch.arange(2 * k) // 2
+        d = torch.cdist(e, e)
+        d[(own[:, None] == own) & (length[:, None] < 4 * r)] = 9.0                   # a short stroke must not close on itself,
+        d.fill_diagonal_(9.0)
+        group = list(range(2 * k))
+        for f in d.flatten().argsort().tolist():
+            i, j = divmod(f, 2 * k)
+            if d[i, j] > r:
+                break
+            if group[i] != group[j]:
+                both = [m for m in range(2 * k) if group[m] in (group[i], group[j])]
+                short = [int(own[m]) for m in both if length[m] < 4 * r]                 # nor through others, as the halves of an eye would
+                if len(short) == len(set(short)) and torch.cdist(e[both], e[both]).max() <= 1.3 * r:
+                    g = group[i]
+                    for m in both:
+                        group[m] = g
+        new = e.clone()
+        for g in set(group):
+            m = [i for i in range(2 * k) if group[i] == g]
+            if len(m) > 1:
+                new[m] = e[m].mean(0)
+            else:
+                line = curve(c).clone()
+                line[own[m[0]]] = 9.0
+                gap = (line.flatten(0, 1) - e[m[0]]).norm(dim=-1)
+                if gap.min() < 0.7 * r:
+                    new[m[0]] = line.flatten(0, 1)[gap.argmin()]
+        move = (new - e).view(k, 2, 2)
+        c[:, 0] += move[:, 0]; c[:, 1] += move[:, 0]; c[:, 2] += move[:, 1]; c[:, 3] += move[:, 1]
+    out = out.to(ctrl.device)
+    return tidy(out, slots(n))
 
 
 def line_distance(a, na, b, nb):

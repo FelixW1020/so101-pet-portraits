@@ -23,8 +23,9 @@ import numpy as np
 import torch
 
 import listen
-from net import Words, line_distance, load, sample  # also sets the import path for the next line
+from net import Words, join, load, sample  # also sets the import path for the next lines
 from data import curve, draw  # ../artist
+from pick import Picker
 
 HERE = Path(__file__).resolve().parent
 ROOT, SAID = HERE.parent, HERE.parent / "runs/speech/said"
@@ -39,15 +40,19 @@ class Artist:
         self.dev = "mps" if torch.backends.mps.is_available() else "cpu"
         self.model, encoder = load(path, self.dev)
         self.words = Words(encoder).to(self.dev)
-        side = Path(path).with_suffix(".json")  # the guidance that scored best, written after evaluate.py
-        self.guidance = guidance or (json.loads(side.read_text())["guidance"] if side.exists() else 2.0)
+        side = Path(path).with_suffix(".json")  # the settings that scored best on the tuning list, written after evaluate.py
+        best = dict(guidance=3.0, join=6.0, tries=8) | (json.loads(side.read_text()) if side.exists() else {})
+        self.guidance, self.reach, self.tries = guidance or best["guidance"], best["join"], best["tries"]
+        self.picker = Picker(self.dev)
 
-    def sketches(self, text, seed, n=8):
-        """n sketches, most typical first: the one closest to all the others is the least likely to be a failure."""
+    def sketches(self, text, seed):
+        """Several sketches, the one that looks most like the request first."""
+        n = max(2, self.tries)
         feats = [f.expand(n, *f.shape[1:]) for f in self.words([text])]
         c, k = sample(self.model, feats, guidance=self.guidance, gen=torch.Generator(self.dev).manual_seed(seed))
-        far = torch.stack([line_distance(c, k, c[i:i + 1].expand_as(c), k[i:i + 1].expand_as(k)) for i in range(n)]).sum(1)
-        return [(c[i, :int(k[i])].cpu().numpy(), int(k[i])) for i in far.argsort().tolist() if k[i] >= 3]
+        c, k = join(c.cpu(), k.cpu(), self.reach) if self.reach else (c.cpu(), k.cpu())
+        fit = self.picker.fit(list(zip(c, k)), [text] * n)
+        return [(c[i, :int(k[i])].numpy(), int(k[i])) for i in fit.argsort(descending=True).tolist() if k[i] >= 3]
 
 
 def picture(ctrl, text, path):
