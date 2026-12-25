@@ -220,6 +220,7 @@ def score(a):
     dir_.mkdir(parents=True, exist_ok=True)
     each = [dict(it, group=GROUP[k], right={m: bool(r[j]) for m, r in right.items()}) for j, (it, k) in enumerate(zip(items, group))]
     (dir_ / "scores.json").write_text(json.dumps(dict(args={k: v for k, v in vars(a).items() if k != "run"}, summary=out, each=each), indent=1))
+    np.savez_compressed(dir_ / "drawings.npz", methods=np.array(list(got)), n=np.stack([n.numpy() for _, n in got.values()]), ctrl=np.stack([c.float().numpy() for c, _ in got.values()]))
     show = [j for g in GROUP for j in [j for j, k in enumerate(group) if k == g][:12]]
     sheet(dir_ / "sheet.png", list(got), [(texts[j], [(c[j], n[j]) for c, n in got.values()]) for j in show])
     print(f"\n{dir_ / 'scores.json'}, {dir_ / 'sheet.png'}")
