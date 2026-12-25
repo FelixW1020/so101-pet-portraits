@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import http.client
 import importlib.util
 import json
 import math
 import multiprocessing as mp
 import os
+import pickle
 import sys
 import time
 import urllib.parse
@@ -799,13 +801,29 @@ def pool(workers):
     return mp.get_context("spawn").Pool(workers or os.cpu_count(), one_thread)
 
 
-def prepare_pictures(folder, out, workers=None):
+def prepare_pictures(folder, out, workers=None, ahead=False):
+    """In lots of 1000, each kept beside the pictures, so that a second run only does what is missing. ahead: only the full lots
+    that check.py has seen, and no set yet; for the time in which make.py is still drawing."""
     items = [json.loads(x) for x in open(Path(folder) / "items.jsonl") if x.strip()]
     seen = Path(folder) / "check.jsonl"             # check.py's opinion of which animal it is, if it has run
     rank = {c["id"]: c["rank"] for c in map(json.loads, open(seen))} if seen.exists() else {}
-    items = [dict(i, rank=rank.get(i["id"], 1)) for i in items]
+    lots = [items[k:k + 1000] for k in range(0, len(items), 1000)]
+    if ahead:
+        lots = [lot for lot in lots if len(lot) == 1000 and all(i["id"] in rank for i in lot)]
+    code = hashlib.md5(Path(__file__).read_bytes()).hexdigest()[:6]     # another tracer, other results
+    got, todo = [], []
+    for lot in lots:
+        jobs = [(str(folder), dict(i, rank=rank.get(i["id"], 1))) for i in lot]
+        todo.append((Path(folder) / f"traced_{code}_{hashlib.md5(json.dumps(jobs).encode()).hexdigest()[:10]}.pkl", jobs))
     with pool(workers) as p:
-        got = list(p.imap(_picture, [(str(folder), i) for i in items], 16))
+        for file, jobs in todo:
+            if not file.exists():
+                file.with_suffix(".part").write_bytes(pickle.dumps(list(p.imap(_picture, jobs, 16))))
+                file.with_suffix(".part").rename(file)
+            got += pickle.loads(file.read_bytes())
+    if ahead:
+        print(f"{len(todo)} lots done, {sum(len(g) == 4 for g in got)} of {len(got)} pictures usable")
+        return
     save_set(out, [g for g in got if len(g) == 4], [g for g in got if len(g) == 2])
 
 
@@ -922,6 +940,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-animal", type=int, default=1000)
     ap.add_argument("--workers", type=int, help="default: all cores")
+    ap.add_argument("--ahead", action="store_true", help="pictures: trace the full lots so far, while more are being drawn")
     ap.add_argument("--n", type=int, default=12, help="drawings on the sheet")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--columns", type=int, default=2)
@@ -929,7 +948,7 @@ if __name__ == "__main__":
     if a.what != "quickdraw" and not a.src:
         ap.error("which folder?")
     if a.what == "pictures":
-        prepare_pictures(a.src, a.out, a.workers)
+        prepare_pictures(a.src, a.out, a.workers, a.ahead)
     elif a.what == "quickdraw":
         prepare_quickdraw(a.out, a.per_animal, a.workers)
     else:

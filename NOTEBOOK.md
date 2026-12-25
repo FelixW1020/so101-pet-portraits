@@ -420,3 +420,7 @@ Felix changed the goal: say an animal, and the arm draws it. The brush plan is k
   few outlined marks brought most back (12 pictures each): panda 10, peacock 8, porcupine 8. Zebra stayed at 1 until the tracer was allowed to leave stripes out: 7. Cheetah: 2,
   so it gets extra pictures. Animals left with fewer than 250 drawings are topped up automatically.
 - Full run started 25 Dec, 01:28: 400 pictures of each of 108 animals.
+- *Rehearsal:* while the pictures are drawn, everything after them was run once on 216 trial pictures (`gpu/rehearse.sh`). It found one thing: the routine that renders a sketch for the
+  judge took 1.3 s on the rented machine's processor (0.1 s on the Mac), so scoring would have needed hours. Denormal numbers were not the cause; on the GPU it takes 0.03 s and the
+  pictures differ by at most 1 grey level.
+- The judge (CLIP) named 29 of 30 real traced drawings correctly, so the 80 % pass mark is within reach of a good model.
