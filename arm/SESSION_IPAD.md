@@ -3,7 +3,11 @@
 About 25 min. Left and right are the ARM'S. `GO` stands for `--i-may-move-the-arm`, typed only after Felix says yes to moving.
 Ctrl+C at any time: the pen lifts 2 cm and the arm holds. Last resort and the way back: see `SESSION.md`.
 
+**What worked on 24 Dec** (differs from the table below): pencil at 50 deg (`tilt` in setup.json), middle of the page about 29 cm out, `stiff.py 32 GO` in the photo pose before
+step 6, and in steps 8 and 9 `--press 0.45 --no-hold --speed 36`. At the end `stiff.py 16 GO`. Watch the elbow: 57 C after an hour, it stops at 62.
+
 **Before**
+- Open the page from the Home Screen (Safari: Share, Add to Home Screen), not in Safari: there a quick downward stroke leaves full screen.
 - iPad flat on the table, long side across the arm's front, the edge marked with triangles nearest the arm. The middle of the screen 26.5 cm in front of the arm's turning axis. Something non-slip under it.
 - **Auto-Lock off** (Settings, Display & Brightness, Auto-Lock, Never): the page cannot keep the screen on by itself. Brightness about half (a bright screen blinds the camera). The page open on the iPad only, not on the Mac as well. Hand and sleeve off the glass while the arm draws.
 - `cd ~/so101/projects/pet_portraits/arm; source ~/so101/config.sh`

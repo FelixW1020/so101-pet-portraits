@@ -3,8 +3,13 @@
 Work in progress. The goal: give a low-cost SO-101 robot arm a photo of any pet, and it draws the pet, **without anyone
 recording drawing demonstrations**. It should get better from its own drawings.
 
-**Status, 24 December 2026: simulation only.** The real arm has not drawn anything for this project yet. The first real
-session, on an iPad, is prepared in [arm/SESSION_IPAD.md](arm/SESSION_IPAD.md).
+**Status, 24 December 2026: first circle on the real iPad.** The arm finds the page by tapping it and has drawn one full circle,
+with gaps in one quarter and up to 7 mm off. It has not drawn a pet yet, and nothing is learned from the real drawings so far.
+
+![three attempts at a circle: two stopped early, the third finished](docs/img/09_first_circles.png)
+
+Blue is the circle asked for, black is what the iPad received. What made the difference: stiffer motors, then drawing three
+times faster. The whole evening, mistakes included, is at the end of the [notebook](NOTEBOOK.md).
 
 ![the page the iPad shows: a drawing square and six ArUco tags](docs/img/06_ipad_page.png)
 

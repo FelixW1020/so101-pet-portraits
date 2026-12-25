@@ -45,6 +45,7 @@ ALONG_ACC = 60.0        # mm/s2 along the curve
 HOVER = 1.5             # cm above the paper between strokes
 PRESS = 0.2             # cm below first touch while drawing
 FLOOR = 0.6             # cm below first touch: no goal may ever be lower (the 21 Dec rule)
+FLOOR_IPAD = 1.0        # the same for `--ipad`: Felix allowed more force on 24 Dec. At factory stiffness 8 mm of press is about 2 to 3 N (worked out, not measured)
 AIR = 3.0               # cm added to every height in air mode
 AIR_FLOOR = 2.0         # cm above the paper: no goal lower than this in air mode
 PRESS_IN = 0.5          # brush: mm deeper per mm along the paper, at most. The tip then goes in at 27 deg or flatter
@@ -483,6 +484,9 @@ def main():
     if a.press is None:
         import ipad
         a.press = ipad.PRESS if a.ipad else PRESS
+    if a.ipad:
+        global FLOOR
+        FLOOR = FLOOR_IPAD
     pick = [i for i, m in enumerate(labels) if not a.sheet or m.get("sheet") in a.sheet][:a.first]
     if not pick:
         sys.exit("No strokes on those sheets.")

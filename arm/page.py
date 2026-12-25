@@ -53,6 +53,7 @@ class Setup:
     paper_m: list = field(default_factory=lambda: [0.0, 0.0, 0.0])   # the same plane as the encoders saw it
     screen: list = field(default_factory=list)     # iPad: size of its page in points when it was touched. Another size = the page moved
     paper_measured: str = ""     #   z = a + b*x + c*y over the page (from rig.py touch); "" = never measured
+    eye: list = field(default_factory=lambda: [[0.0] * 3 for _ in range(2)])   # cm the encoders see the tip beside its real place (fwd, left), over the page
     trim: list = field(default_factory=lambda: [[0.0] * 3 for _ in range(3)])  # cm to add to goals (fwd, left, up),
     #                                each a + b*x + c*y over the page: cancels the sag the encoders showed
 
@@ -66,6 +67,7 @@ class Setup:
     def forget_paper(self):
         """The measured paper heights hold for one pen in one grip."""
         self.paper_z, self.paper_m, self.paper_measured, self.trim = [self.surface, 0.0, 0.0], [self.surface, 0.0, 0.0], "", Setup().trim
+        self.eye = Setup().eye
 
     # -- page <-> table
     def to_table(self, xy):
@@ -105,8 +107,8 @@ class Setup:
         """Where the encoders should see the tip when it is at `xy`, h cm above the paper: (N, 4) cm forward, left,
         up, and the pen's angle. rig.py steers brush strokes by it."""
         xy = np.atleast_2d(np.asarray(xy, float))
-        m = np.asarray(self.paper_m)
-        return np.concatenate([self.to_table(xy), (m[0] + xy @ m[1:] + h)[:, None], self.tilt_at(h)[:, None]], 1)
+        m, e = np.asarray(self.paper_m), np.asarray(self.eye)
+        return np.concatenate([self.to_table(xy) + e[:, 0] + xy @ e[:, 1:].T, (m[0] + xy @ m[1:] + h)[:, None], self.tilt_at(h)[:, None]], 1)
 
     def joints(self, xy, h, trim=True, elbow=None):
         """Page points (N,2) and heights above the paper (cm; negative = pressing) -> joint degrees (N,5), margin (N,).

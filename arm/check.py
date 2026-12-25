@@ -644,7 +644,7 @@ def ipad_check():
             g = np.array([(x, y) for x in (.1, .5, .9) for y in (.1, .5, .9)]); off = np.linalg.norm(r.s.to_table(g) - really.to_table(g), axis=1).max() * 10
             if want[:1] == "?":                        # may stop, but only for this reason
                 want = want[1:] if res == "stopped" else ""
-            good = (res == "stopped") == bool(want) and (not want or want in why) and deep < limit and b.push < 5 and up and (bool(want) or off < 1)
+            good = (res == "stopped") == bool(want) and (not want or want in why) and deep < limit and b.push < 8 and up and (bool(want) or off < 1)
             ok(f"{name} (play {play})", good, f"{scr.taps} taps, at most {deep:.1f} mm deep{f', motors aim {b.push:.1f} mm past the glass' if b.hard else ''}; " + ((why[:75] + " ... " + why[-70:] if len(why) > 150 else why) if why else f"accepted, page within {off:.1f} mm; " + next((t for t in said if "Back at" in t), "")))
         def finger(scr):
             asked = []
@@ -654,6 +654,29 @@ def ipad_check():
                     scr.put(type="down", x=.8, y=.3)
                 return ""
             return ask
+        if sys.argv[3:4] == ["zeros"]:                 # a wrong length and wrong joint zeros: the taps, then does a line land where it should?
+            class Zeros(PretendBus):
+                zero = np.zeros(4)
+                def tip(self, y=None):
+                    return super().tip((self.y if y is None else y) + self.zero)
+            line = np.linspace((.15, .2), (.85, .8), 4); n = (line[-1] - line[0]) / np.linalg.norm(line[-1] - line[0])
+            for play in sys.argv[4:] or ["small"]:
+                for name, pen, zero, out, left, *higher in (("nothing wrong", (0, 0, 0), (0, 0, 0, 0), 0, 0), ("glass 6 mm higher", (0, 0, 0), (0, 0, 0, 0), 0, 0, 0.6), ("glass 10 mm higher", (0, 0, 0), (0, 0, 0, 0), 0, 0, 1.0),
+                                                   *((f"glass {k} mm higher, arm hangs half as much", (0, 0, 0), (0, 0, 0, 0), 0, 0, k / 10, 0.0) for k in (11, 13, 15)), ("pencil 1.5 cm longer, iPad 1 cm nearer", (1.5, 0.3, 0), (0, 0, 0, 0), -1, 0.5),
+                                                   ("elbow 4 deg off", (0, 0, 0), (0, 0, -4, 0), 1.5, 0), ("shoulder, elbow, wrist off, pencil 1 cm longer", (1, 0, 0), (1, 2, -3, 2), 1.5, -1)):
+                    r, b, really, kw = ready({**PLAY, **GUESSES}[play], bus=Zeros, hard=True, sag=(0.9, 1.0) if len(higher) > 1 else (1.8, 2.0)); b.zero = np.array(zero, float); b.pen = list(np.array(r.s.pen) + pen); really.fwd += out; really.left += left; b.paper = (b.paper[0] + sum(higher), *b.paper[1:])
+                    scr = PretendScreen(r, b, really); said = []; far = ends = 99.0
+                    def both():
+                        scr.clear(); r.touch(lambda t: "", say=said.append, screen=scr)
+                        scr.clear(); r.stroke(draw.plan(line, r.s))
+                    with contextlib.redirect_stdout(io.StringIO()) as text:
+                        res = R.guarded(r, both)
+                    r.clock.sleep(1); drawn = [np.array(e["points"])[:, :2] for e in scr.log if e["type"] == "stroke"][-1:]
+                    if res != "stopped" and drawn:
+                        far, ends = np.abs((drawn[0] - line[0]) @ [-n[1], n[0]]).max() * 120, max(np.linalg.norm(drawn[0][0] - line[0]), np.linalg.norm(drawn[0][-1] - line[-1])) * 120
+                    why = next((l for l in text.getvalue().splitlines() if l.startswith("STOPPED")), ""); words = next((t for t in said if t.startswith("The iPad lies")), "")
+                    ok(f"zeros: {name} (play {play})", res != "stopped" and far < 3 and ends < 6, (why[:260] or f"line within {far:.1f} mm sideways, ends within {ends:.1f}; motors aim at most {b.push:.1f} mm past the glass") + "; " + words)
+            return
         if sys.argv[3:] == ["healthy"]:                # nothing is wrong: none of these may be refused
             for play in ("small", "elbow 1", "elbow 2", "large", "shoulder"):
                 case("hangs as recorded", play, "", 5, bus=RecordedBus)

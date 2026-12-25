@@ -2,7 +2,13 @@
 
 Every approach tried, including the ones that failed, and what replaced them.
 
-## Where things stand (23 Dec 2026)
+## Where things stand (24 Dec 2026, late evening)
+- **The real arm draws on the real iPad.** One circle finished, three of its four quarters unbroken, 3.4 mm off in the middle of the
+  range and 6.9 mm at worst. The dog has not been drawn yet. Details: last entry.
+- **What limits it is the arm, not the stylus:** joint friction and sag. Next: the dog from the page's Home Screen version, then less shaking.
+- The list below is from 23 Dec; where it says nothing has run on the real arm, that is no longer so.
+
+### As of 23 Dec
 - **Drawing on the iPad first (Felix, 23 Dec, late evening).** Paper, brush and printing are on hold. Page, tag finding and
   arm code are written and pass in simulation; nothing has run on the real iPad, camera or arm. Next: `arm/SESSION_IPAD.md`.
   On glass there is no ink, so the brush-memory question does not arise there: see the iPad entry below.
@@ -302,3 +308,45 @@ the stylus on eight rings, and the joint angles plus the iPad's touches give pen
 - With joint zeros 1 deg wrong, 3 of 12 were refused, because the glass then seems to lie below the table.
 - *Mistake in my test:* the pretend person held the stylus more upright than the joints allow, and 9 of 12 good runs were refused.
 
+**24 Dec, late evening: first taps and first circle on the real iPad.** Everything here is measured on the real arm unless it says otherwise.
+
+![three attempts at the circle](docs/img/09_first_circles.png)
+
+*The stylus works.* An Apple Pencil held along the jaws was felt in every real touch, always at its lightest reading (0.12). At a pen angle of
+50 deg four taps landed 1 to 3 mm from where they were aimed.
+
+*Upright is out of reach.* With the pencil along the fingers, 90 deg needs the wrist 15 to 22 deg past its stop, for any page of 7 to 12 cm. The
+steepest angle that covers the whole page is 60 deg, with the iPad 4 to 5 cm closer. We draw at 50 deg, middle of the page about 29 cm out. Held across the
+fingertips the pencil could stand within about 5 deg of upright (worked out, not tried).
+
+*Mistakes of mine that cost most of the evening:*
+- **Pencil length 7.4 cm entered, really about 9.4.** The tip came down early and slid over the glass. Then I blamed the pencil for having turned in the
+  jaws; a picture in the same pose before and after showed that it had not.
+- **Stops set tighter than this arm can meet.** They came from simulation, and at least six good touch-downs were stopped by them. With nothing touched, friction swings
+  the motor loads by 9 to 16 % (limit was 6, then 12, now 20), and the tip hangs 11 to 30 mm below its goal over the same page.
+- **Two bugs in new code.** After an early touch the arm believed it had lifted 6 mm when it had not; the limit on one step refused the jump. And a
+  comparison with an old reading called a pen in the air "standing on something". The pretend arm now has a case for the first.
+
+*The joints see the tip beside where it is.* Taps 95 mm apart on the glass looked 84 mm apart to the encoders. A rigid page leaves 6 mm;
+evened out linearly over the page 0.8 to 1.5 mm is left. So the goals are now corrected from what the iPad felt (`trim`), and what the encoders should see is stored
+separately (`eye`).
+
+*The motors were at half their factory stiffness* (P gain 16; LeRobot sets that against shaking). That is why the first line left the glass after 1 cm, 14 mm
+too high. At 32 the hang was a steady 14 to 16 mm and all six taps worked at the first try. `arm/stiff.py` changes it. Held still, the tip then moved by 0.5 mm.
+
+| Circle | Press | Speed | Correction by encoders | Result |
+|---|---|---|---|---|
+| 1 | 1 mm, P 16 | 12 mm/s | on | 1 cm, then the tip was 14 mm too high |
+| 2 | 4 mm, P 32 | 12 mm/s | on | 1.3 cm back and forth, then the floor limit |
+| 3 | 4.5 mm, P 32 | 12 mm/s | off | 2.5 cm in 10 pieces, then the load limit |
+| 4 | 4.5 mm, P 32 | 36 mm/s | off | **whole circle**, 17 pieces, three quarters unbroken |
+
+- I suspected the correction of causing the shaking. Circle 3 shook without it, so it is not the main cause.
+- Faster helped most, probably because sticky joints jerk at low speed. Not proven: one run each.
+- Felix allowed more force, so the press may now go to 8 mm on the iPad, roughly 2 to 3 N (worked out from the sag, not measured).
+
+*The dog stopped at its first stroke.* The pencil skidded at about 104 mm/s as it landed, and Safari took that for its "leave full screen" gesture. The
+page can now run from the Home Screen, where Safari's gesture should not exist (not tried yet).
+
+*Known failures in the checks, left open:* an elbow zero 4 deg wrong, three joint zeros wrong at once (3.5 mm instead of 3), an elbow hanging 3.5 deg on
+paper, and the paper strokes at the new, further place (pen up to 0.4 mm above the paper). With very loose gears lines still break.

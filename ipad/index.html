@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Pet arm">
 <title>Pet portraits</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -162,9 +163,12 @@ addEventListener("pointerdown", down, { passive: false }); addEventListener("poi
 addEventListener("pointerup", up); addEventListener("pointercancel", up);
 for (const t of ["touchmove", "gesturestart", "contextmenu"]) addEventListener(t, (e) => e.preventDefault(), { passive: false });
 addEventListener("resize", () => { setup(); redraw(); report(); });
+// Opened from the Home Screen it fills the screen by itself. Safari's own full screen ends at a quick downward drag, the arm's included (24 Dec).
+const APP = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+if (APP) $("go").textContent = "Tap to start";
 document.getElementById("go").addEventListener("click", async (e) => {
   const el = document.documentElement;
-  try { await (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen()); } catch {}
+  if (!APP) try { await (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen()); } catch {}
   try { await navigator.wakeLock.request("screen"); } catch {}
   e.target.remove(); setup(); redraw(); report();
 });

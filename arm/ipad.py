@@ -143,7 +143,7 @@ HD_TO_640 = np.array([[0.6008, 0.0009, -63.569], [-0.0009, 0.6008, 22.384]])    
 def see(img):
     """The six tags in a picture -> (mm on the screen -> pixels) as numbers, info."""
     import photo
-    _, info = photo.fit(img, layout=TAGS, size=TAG_MM)
+    _, info = photo.fit(img, layout=TAGS, size=TAG_MM, min_tags=3)     # iPadOS lays small buttons over two of them
     return dict(par=info["par"], centre=info["centre"]), info
 
 
