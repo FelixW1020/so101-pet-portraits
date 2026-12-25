@@ -27,7 +27,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from net import Words, join, load, sample  # sets the import path for the lines below
+from net import Words, join, load, loose, sample  # sets the import path for the lines below
 from animals import ANIMALS, article
 from data import draw  # ../artist
 from pick import Picker
@@ -195,6 +195,7 @@ def score(a):
             got[f"{name}, best of {len(every)}"] = best_of(every, texts, picker)
     judge = Judge(a.device)
     right = {m: judge.right(c, n, items) for m, (c, n) in got.items()}
+    ends = {m: loose(c.float(), n) for m, (c, n) in got.items()}
     out, first = {}, next(iter(got))
     for g, title in GROUP.items():
         if g not in group:
@@ -207,8 +208,8 @@ def score(a):
             names, x = [items[j]["animal"] for j in i], right[m][i]
             lo, hi = interval(x, names)
             row = dict(right=round(x.mean(), 4), low=round(lo, 4), high=round(hi, 4), texts=len(i), empty=int((n[i] == 0).sum()),
-                       strokes=round(float(n[i].float().mean()), 1))
-            line = f"  {m:40s} {100 * x.mean():5.1f}%  (95%: {100 * lo:.1f} to {100 * hi:.1f})  {row['strokes']} strokes, {row['empty']} empty, {len(i)} texts"
+                       strokes=round(float(n[i].float().mean()), 1), loose=round(float(ends[m][i].mean()), 4))
+            line = f"  {m:40s} {100 * x.mean():5.1f}%  (95%: {100 * lo:.1f} to {100 * hi:.1f})  {100 * row['loose']:.0f}% loose ends, {row['strokes']} strokes, {row['empty']} empty, {len(i)} texts"
             if m != first:
                 lo, hi = resample(right[first][i] - x, names)
                 row["first_minus_this"] = [round(v, 4) for v in ((right[first][i] - x).mean(), lo, hi)]

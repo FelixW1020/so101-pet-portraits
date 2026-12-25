@@ -56,6 +56,7 @@ def parse(argv=None):
     ap.add_argument("--encoder", default="google/flan-t5-base", help="Hugging Face name or local folder")
     ap.add_argument("--log-every", type=int, default=100)
     ap.add_argument("--save-every", type=int, default=5000)
+    ap.add_argument("--keep-every", type=int, default=0, help="also keep the weights of every so many steps, for evaluate.py to choose from")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--resume", action="store_true", help="continue from OUT/last.pt")
@@ -354,6 +355,8 @@ def main(argv=None, stop=None):
                 row |= check(ema, groups, out / f"eval_{step:06d}.png")
                 small = dict(ema=ema.state_dict(), cfg=model.cfg, encoder=a.encoder, step=step)
                 save(small, out / "artist.pt")
+                if a.keep_every and step % a.keep_every == 0:
+                    save(small, out / f"step_{step:06d}.pt")
                 if "new" in row and step > (a.warm_steps if a.data else 0):
                     if row["new"] < best:
                         best = row["new"]

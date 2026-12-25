@@ -444,3 +444,23 @@ Felix changed the goal: say an animal, and the arm draws it. The brush plan is k
 - *Best of 8 helps, closing gaps does not* (first pilot's weights, tuning list): at guidance 2 the judge names 70.8 % of first sketches and 81.9 % of the best of 8; for unseen animals 26 and 36 %.
   Closing gaps looks neater to the eye but scored 1 to 7 points lower in three of four comparisons, so it is off unless the final weights say otherwise. (Its first version also merged the
   halves of small eyes into a point.)
+
+*Second pilot* (25 Dec, 03:35 to 04:48): the same 7,758 drawings and steps, with stronger distortion, dropout 0.2, weight decay 0.05 and the penalty for line ends that should meet.
+
+![the same 14 requests: first pilot above, second pilot below](docs/img/12_pilot_recipes.png)
+
+- The judge sees no difference: 73 % for the first pilot's best weights and 73 % for the second pilot's last ones (guidance 3, two sketches per text). The eye does: the second recipe draws closed
+  outlines and real eyes. So neatness is now measured too, as the share of line ends that touch no other line within 2 mm:
+
+| | Right animal | Loose line ends |
+|---|---|---|
+| first pilot, lowest-loss weights | 73 % | 61 % |
+| second pilot, lowest-loss weights | 71 % | 38 % |
+| second pilot, last weights | 73 % | 37 % |
+| the same, gaps up to 6 mm closed | 70 % | 10 % |
+| the real drawings | 95 % | 11 % |
+
+- The lowest held-back loss picks weights that are too early for this recipe, so the final training keeps several checkpoints. **Rule for choosing, fixed at 05:00 before the final training**
+  (`choose.py`): among all settings within 2 points of the best score on the tuning list, take the one with the fewest loose ends.
+- *Did not help:* steering away from an earlier, weaker checkpoint ("autoguidance": 57 to 68 %, no neater), and blurring a finished sketch to let the model redraw it (62 to 72 %, 28 to 32 % loose ends).
+- The amount of data looks like the limit now: two quite different recipes end at the same score.

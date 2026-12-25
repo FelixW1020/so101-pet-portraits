@@ -234,6 +234,19 @@ def join(ctrl, n, reach=5.0):
     return tidy(out, slots(n))
 
 
+def loose(ctrl, n, reach=2.0):
+    """Share of a drawing's line ends that touch no other line within `reach` mm (B,): whiskers and tails have some, scribbles many."""
+    p, used = curve(ctrl)[:, :, ::2], slots(n)                                       # (B, 32, 20, 2)
+    e = ctrl[:, :, [0, 3]].flatten(1, 2)
+    d = torch.cdist(e, p.flatten(1, 2)).unflatten(-1, p.shape[1:3])                   # end -> every point of every stroke
+    own = torch.arange(N_STROKES, device=ctrl.device).repeat_interleave(2)[:, None] == torch.arange(N_STROKES, device=ctrl.device)
+    d = d.masked_fill(own[None, :, :, None] | ~used[:, None, :, None], 9.0).amin((2, 3))
+    # a stroke that closes on itself has no loose end either
+    d = torch.minimum(d, (ctrl[:, :, 0] - ctrl[:, :, 3]).norm(dim=-1).repeat_interleave(2, 1))
+    live = used.repeat_interleave(2, 1)
+    return ((d > reach / PAGE_MM) & live).sum(1) / live.sum(1).clamp_min(1)
+
+
 def line_distance(a, na, b, nb):
     """How far apart two drawings are, in mm: mean distance from ink in one to the nearest ink in the other,
     both ways. (B,). An empty page is a page's width away from everything."""
