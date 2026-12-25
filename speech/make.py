@@ -22,7 +22,7 @@ from hints import hint  # noqa: E402
 
 MODEL = "black-forest-labs/FLUX.2-klein-4B"
 # Three wordings, compared in the trial by how many pictures survive the tracing and by looking at them.
-BANS = "No shading, no hatching, no fur texture, no grey, no background, no ground, no text, no frame, no colour."
+BANS = "Nothing filled in black except the eyes and nose. No shading, no hatching, no fur texture, no grey, no background, no ground, no text, no frame, no colour."
 STYLES = {
     "few": "A very simple line drawing of {}, drawn with fewer than 20 lines{}. One animal with one head, whole body, centered with a white margin on all "
            "sides. Closed unbroken bold black outlines of even thickness on pure white. Solid black dots for eyes. " + BANS,

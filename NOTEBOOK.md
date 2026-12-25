@@ -415,3 +415,8 @@ Felix changed the goal: say an animal, and the arm draws it. The brush plan is k
 - *Fixes:* the picture maker is told what identifies each animal (`hints.py`; the training text stays plain), and bad pictures are thrown out: SigLIP 2 must rank the right
   animal among the first 3 of 120, and eyes far apart at the same height mean two heads (it found all four).
 - *Did not work:* asking a vision model (Qwen3-VL 4B) whether there is a second head. It gave the four two-headed animals 0.22 to 0.61 and a normal stingray 0.78.
+- *With the hints* the right animal ranks first in 88 % of pictures instead of 73 %, and in the first three in 98 % instead of 93 % (2 pictures of each of 108 animals).
+  The first hints overdid it: solid black stripes and dozens of spots need more than 32 strokes, and zebra, cheetah, panda, peacock and porcupine lost every picture. Asking for a
+  few outlined marks brought most back (12 pictures each): panda 10, peacock 8, porcupine 8. Zebra stayed at 1 until the tracer was allowed to leave stripes out: 7. Cheetah: 2,
+  so it gets extra pictures. Animals left with fewer than 250 drawings are topped up automatically.
+- Full run started 25 Dec, 01:28: 400 pictures of each of 108 animals.

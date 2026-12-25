@@ -1,9 +1,8 @@
-"""Throws out pictures of the wrong animal or with two heads, before they are traced. Runs on the rented GPU.
+"""Which animal does a picture show? SigLIP 2 (Apache 2.0) ranks the right one among the 120. Runs on the rented GPU.
 
     python check.py FOLDER          # reads items.jsonl, writes check.jsonl; run again to continue
 
-Two models, neither of them the CLIP that scores the artist later: Qwen3-VL 4B (Apache 2.0) answers yes or no, and SigLIP 2
-(Apache 2.0) says how well each of the 120 animals fits. `good` in this file holds the rule; it was set on pictures judged by eye.
+trace.py then throws out pictures whose animal ranks below MAX_RANK. The artist is scored later by CLIP, another model.
 """
 from __future__ import annotations
 
@@ -15,72 +14,45 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from animals import ANIMALS, article, names  # noqa: E402
+from animals import ANIMALS, article  # noqa: E402
 
-ASK = {"right": "This is a simple line drawing without colour. Can you clearly recognise it as {}? Answer yes or no.",
-       "heads": "Look at both ends of this animal's body. Does this drawing show a mistake, such as a second head, two faces, or a head at each end? Answer yes or no."}
-
-
-def good(c):
-    return c["right"] > 0.5 and c["heads"] < 0.5 and c["rank"] <= 5
-
-
-def noun(item):
-    """What the text calls the animal: "axolotl", not "salamander"."""
-    low = f" {item['text'].lower()} "
-    return next((w for w in names() if f" {w} " in low), item["animal"])
+NAME = "google/siglip2-so400m-patch14-384"
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folder")
-    ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--batch", type=int, default=64)
     a = ap.parse_args()
+    import cv2
     import torch
-    from PIL import Image
-    from transformers import AutoModel, AutoModelForImageTextToText, AutoProcessor
+    from transformers import AutoModel, AutoTokenizer
     root = Path(a.folder)
-    items = [json.loads(s) for s in open(root / "items.jsonl")]
     out = root / "check.jsonl"
     done = {json.loads(s)["id"] for s in open(out)} if out.exists() else set()
-    items = [it for it in items if it["id"] not in done]
+    items = [it for it in map(json.loads, open(root / "items.jsonl")) if it["id"] not in done]
     print(len(items), "pictures to check", flush=True)
     if not items:
         return
-    pv = AutoProcessor.from_pretrained("Qwen/Qwen3-VL-4B-Instruct")
-    pv.tokenizer.padding_side = "left"
-    vlm = AutoModelForImageTextToText.from_pretrained("Qwen/Qwen3-VL-4B-Instruct", dtype=torch.bfloat16).to("cuda").eval()
-    ps = AutoProcessor.from_pretrained("google/siglip2-so400m-patch14-384")
-    sig = AutoModel.from_pretrained("google/siglip2-so400m-patch14-384", dtype=torch.float16).to("cuda").eval()
-    yes, no = ([pv.tokenizer.encode(w, add_special_tokens=False)[0] for w in ws] for ws in (("yes", "Yes"), ("no", "No")))
+    net = AutoModel.from_pretrained(NAME, dtype=torch.float16).to("cuda").eval()
     unit = lambda x: torch.nn.functional.normalize(getattr(x, "pooler_output", x).float(), dim=-1)
-
-    @torch.no_grad()
-    def text(words):
-        t = ps(text=[f"a simple line drawing of {article(w)}." for w in words], padding="max_length", max_length=64, return_tensors="pt").to("cuda")
-        return unit(sig.get_text_features(**t))
-    every, row = text(list(ANIMALS)), {n: i for i, n in enumerate(ANIMALS)}
-    load = lambda it: Image.open(root / it["file"]).convert("RGB")
+    words = AutoTokenizer.from_pretrained(NAME)([f"a simple line drawing of {article(w)}." for w in ANIMALS], padding="max_length", max_length=64, truncation=True, return_tensors="pt")
+    with torch.no_grad():
+        every = unit(net.get_text_features(input_ids=words["input_ids"].to("cuda")))
+    row = {n: i for i, n in enumerate(ANIMALS)}
+    # grey pictures, so one channel is resized and repeated
+    load = lambda it: torch.from_numpy(cv2.resize(cv2.imread(str(root / it["file"]), 0), (384, 384), interpolation=cv2.INTER_AREA))
     log, pool, t0 = open(out, "a"), ThreadPoolExecutor(4), time.time()
     for k in range(0, len(items), a.batch):
         part = items[k:k + a.batch]
-        pics = list(pool.map(load, part))
-        rows = [dict(id=it["id"]) for it in part]
+        x = torch.stack(list(pool.map(load, part))).to("cuda")[:, None].expand(-1, 3, -1, -1).half() / 127.5 - 1
         with torch.no_grad():
-            for q, words in ASK.items():
-                chats = [[{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": words.format(article(noun(it)))}]}] for it in part]
-                t = pv(text=[pv.apply_chat_template(c, tokenize=False, add_generation_prompt=True) for c in chats], images=pics, padding=True, return_tensors="pt").to("cuda")
-                p = vlm(**t, logits_to_keep=1).logits[:, -1].float().softmax(-1)
-                y, n = p[:, yes].sum(1), p[:, no].sum(1)
-                for r, v in zip(rows, (y / (y + n)).tolist()):
-                    r[q] = round(v, 3)
-            im = unit(sig.get_image_features(**ps(images=pics, return_tensors="pt").to("cuda", torch.float16)))
-            fit = im @ every.T
-        for r, it, f in zip(rows, part, fit):
-            r["rank"] = int((f > f[row[it["animal"]]]).sum()) + 1
-            print(json.dumps(r), file=log)
+            fit = unit(net.get_image_features(pixel_values=x)) @ every.T
+        right = fit[torch.arange(len(part)), [row[it["animal"]] for it in part]]
+        for it, r in zip(part, (1 + (fit > right[:, None]).sum(1)).tolist()):
+            print(json.dumps(dict(id=it["id"], rank=r)), file=log)
         log.flush()
-        if k // a.batch % 50 == 0:
+        if k // a.batch % 100 == 0:
             print(f"{k + len(part)} of {len(items)}, {(time.time() - t0) / (k + len(part)):.3f} s each", flush=True)
 
 

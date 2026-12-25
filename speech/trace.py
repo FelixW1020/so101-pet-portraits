@@ -51,6 +51,7 @@ PRICE = 3.0                     # of a stroke, in mm^3: 30 mm of line with 0.3 m
 MISS = 10.0                     # price of a mm of line left out, as if it were drawn 3 mm off
 DEAR = 60.0                     # when 32 strokes are only enough at a higher price than this, the drawing is thrown away
 COVERED = 0.85                  # and also when less of its lines than this is left
+STRIPED = {"zebra": 130.0, "tiger": 130.0}   # DEAR for these: with a few stripes left out they are still themselves
 MAX_RANK = 3                       # the right animal must be among the 3 of 120 that fit a picture best
 TWO_HEADS = 0.5                     # see eyes_apart
 FACES = ("legs", "small", "climb", "bird", "stand", "crawl", "shore")   # kinds of animals.py with one face and no eye-like spots
@@ -522,7 +523,7 @@ def along(p, i, j, m):
     return p[k] + (x - k)[..., None] * (p[k + 1] - p[k])
 
 
-def choose(paths, weight, rings):
+def choose(paths, weight, rings, dear=DEAR):
     """The cheapest set of at most 32 strokes -> strokes in mm (M, 4, 2).
     Every path gets possible cuts at its corners and every 4 mm between them. All pieces between two cuts are
     fitted at once; then the best cuts of a path at a given price per stroke are found exactly. The last `rings`
@@ -586,7 +587,7 @@ def choose(paths, weight, rings):
             else:
                 lo = m
         price = math.exp(hi)
-    if price > DEAR:
+    if price > dear:
         raise ValueError("too many lines")
     if not lines:
         raise ValueError("nothing left")
@@ -596,7 +597,7 @@ def choose(paths, weight, rings):
 
 
 # ---------------------------------------------------------------- limits, order, measurements
-def finish(paths, loops, loop_weight, mask, original, ink, size):
+def finish(paths, loops, loop_weight, mask, original, ink, size, dear=DEAR):
     """paths and loops in mm -> the 32 slots and the measurements. original: (k, 2) points on the drawing's
     lines; ink: page raster of the drawing; mask: the filled drawing."""
     paths = [smooth(even(restart(p) if closed(p) else p)) for p in paths if path_length(p) >= SHORT]
@@ -606,7 +607,7 @@ def finish(paths, loops, loop_weight, mask, original, ink, size):
         ij = (p / size * 240).astype(int).clip(0, 239)
         face = min((np.linalg.norm(p - e, axis=1) for e in heads), key=np.min) < 12 if heads else np.zeros(1)
         weight.append(path_length(p) * (1 + (edge[ij[:, 1], ij[:, 0]] < 0.025).mean() + face.mean()))
-    c, owner, price = choose(paths + loops, weight + loop_weight, len(loops))
+    c, owner, price = choose(paths + loops, weight + loop_weight, len(loops), dear)
     p = D.curve(c).reshape(-1, 2)
     lo, hi = p.min(0), p.max(0)
     grow, mid = FILL * size / (hi - lo).max(), (lo + hi) / 2
@@ -680,7 +681,7 @@ def eyes_apart(eyes, ink):
     return round(most, 3)
 
 
-def trace(gray, size_mm=120):
+def trace(gray, size_mm=120, dear=DEAR):
     """uint8 picture, dark lines on white -> (strokes (32, 4, 2) float32, n, info). ValueError says why a
     picture should be thrown away. info["scale"] and info["shift"]: page fraction = picture pixel * scale + shift."""
     full = max(np.shape(gray)[:2])
@@ -711,7 +712,7 @@ def trace(gray, size_mm=120):
     paths = undouble(bridge(paths) + patches, size_mm)
     y, x = np.nonzero(bones)
     original = (np.stack([x, y], 1) + 0.5) / PX
-    out, n, info = finish(paths, loops, eye_weights(eyes), mask, original, raw, size_mm)
+    out, n, info = finish(paths, loops, eye_weights(eyes), mask, original, raw, size_mm, dear)
     grow, mid = info.pop("grow"), info.pop("mid")
     info.update(eyes_apart=apart, line_mm=round(thin, 2), scale=s * grow / size_mm, shift=((shift - mid) * grow / size_mm + 0.5).tolist())
     return out, n, info
@@ -783,7 +784,7 @@ def _picture(job):
             raise ValueError("unreadable file")
         if item.get("rank", 1) > MAX_RANK:
             raise ValueError("looks like another animal")
-        got = trace(img)
+        got = trace(img, dear=STRIPED.get(item["animal"], DEAR))
         if ANIMALS.get(item["animal"], ("", ""))[1] in FACES and got[2]["eyes_apart"] > TWO_HEADS:
             raise ValueError("a head at each end")
         return (*got, {"animal": item["animal"], "text": item["text"], "source": "flux", "id": item["id"]})
