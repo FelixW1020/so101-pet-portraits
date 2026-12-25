@@ -285,3 +285,20 @@ the 6 mm floor. Now the arm stops when the goal gets 3 mm ahead of the pen: the 
 - The reviewer's scripts had tested the ordinary arm in the round before (the swap of the arm did nothing). My own checks with the
   recorded hang were not affected, and the corrected scripts agree with them.
 
+**24 Dec, evening: the real arm holds the stylus, the real iPad shows the page.** First contact with the hardware in this project; nothing
+drawn yet. The arm unfolded to the handoff pose, the jaws met the stylus at 1336, squeeze raised from 30 to 45 units because it felt loose
+(the jaws had closed 1 deg further by then). The iPad page connects, 1180 x 820 in full screen, and one tap arrived.
+
+**Erasing and saved sketches (Felix's idea).** Eraser for whole lines, Undo, Erase all, and a gallery that replays every sketch stroke by
+stroke, erasings included. The server saves after every line, so nothing is lost by erasing, reloading or a restart.
+- The arm must never meet the eraser: while it is on, or the gallery open, the page reports itself as not ready and the arm refuses to
+  start. While the arm draws, the buttons are locked. An eraser touch is never reported as a touch.
+- Tested in a headless Chrome by pressing the page's own buttons (15 checks); the buttons do not disturb the six tags.
+
+**Guiding the arm by hand to calibrate (Felix's idea), instead of camera and ruler.** `arm/byhand.py`: four motors go loose, the person puts
+the stylus on eight rings, and the joint angles plus the iPad's touches give pen length, place, turn and height together.
+- Made-up arms with 0.4 deg of gear play: the pen would come down within 3.2 mm of its place and 1.9 mm of its height. Good enough for the
+  powered taps to start from, not for drawing.
+- With joint zeros 1 deg wrong, 3 of 12 were refused, because the glass then seems to lie below the table.
+- *Mistake in my test:* the pretend person held the stylus more upright than the joints allow, and 9 of 12 good runs were refused.
+

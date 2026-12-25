@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sketches</title>
+<style>
+  :root { --bg: #dcdcdc; --paper: #c8c8c8; --ink: #111; --soft: #555; --line: #b4b4b4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.35 -apple-system, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 22px; font-weight: 600; flex: 1; }
+  button, a.button { font: inherit; color: var(--ink); background: var(--paper); border: 0; border-radius: 9px; min-height: 44px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; cursor: pointer; }
+  button.on, button.main { background: #222; color: #f2f2f2; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #3a6ea5; outline-offset: 2px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 22px; padding: 24px; }
+  .card { display: block; padding: 0; min-height: 0; background: none; border-radius: 0; text-align: left; }
+  .card img { display: block; width: 100%; aspect-ratio: 1; background: var(--paper); border-radius: 9px; }
+  .card b { display: block; margin-top: 8px; font-weight: 600; } .card span { color: var(--soft); font-size: 15px; }
+  #none { padding: 80px 24px; text-align: center; color: var(--soft); }
+  #view { display: grid; grid-template-columns: min(calc(100vh - 110px), 62vw) minmax(230px, 1fr); gap: 28px; padding: 22px 24px; }
+  #view canvas { width: 100%; aspect-ratio: 1; background: var(--paper); border-radius: 9px; }
+  #side { display: flex; flex-direction: column; gap: 14px; } #side p { margin: 0; color: var(--soft); } #side h2 { margin: 0; font-size: 22px; }
+  .row { display: flex; gap: 10px; } .row > * { flex: 1; } input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: #222; }
+  #drop { margin-top: auto; color: #8c1d18; }
+  @media (max-width: 700px) { #view { grid-template-columns: 1fr; } }
+  [hidden] { display: none !important; }
+</style></head><body>
+<header><button id="back" hidden>All sketches</button><h1 id="title">Sketches</h1><button id="close" hidden>Back to drawing</button></header>
+<main><div id="grid"></div><p id="none" hidden>No sketches yet. Everything drawn on the iPad page is saved here by itself.</p>
+<section id="view" hidden><canvas id="cv" width="1200" height="1200"></canvas>
+  <div id="side"><h2 id="name"></h2><p id="facts"></p>
+    <button id="play" class="main">Replay</button>
+    <input id="at" type="range" min="0" max="1000" value="1000" aria-label="Place in the replay">
+    <div class="row" id="speed"><button data-x="1">1×</button><button data-x="4" class="on">4×</button><button data-x="16">16×</button></div>
+    <p id="clock"></p>
+    <div class="row"><a class="button" id="png" download>Save PNG</a><a class="button" id="svg" download>Save SVG</a></div>
+    <button id="drop">Delete</button><p id="note"></p>
+  </div></section></main>
+<script>
+const $ = (id) => document.getElementById(id), g = $("cv").getContext("2d");
+const PAUSE = 600;                       // ms: longer waits between two lines are shortened to this in the replay
+let list = [], open = null, track = [], total = 0, tau = 0, playing = false, speed = 4, before = 0, seen = "";
+const name = (s) => s.by === "arm" ? (s.name || "drawing").replace(/_/g, " ") : "Drawn by hand";
+const when = (t) => new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const lines = (n) => n === 1 ? "1 line" : `${n} lines`;
+const secs = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+async function refresh() {
+  try { list = await (await fetch("/sketches", { cache: "no-store" })).json(); } catch { return; }
+  const key = JSON.stringify(list);
+  if (key === seen || open) return;
+  seen = key; $("none").hidden = list.length > 0;
+  $("grid").replaceChildren(...list.map((s) => {
+    const b = document.createElement("button"), i = new Image(), t = document.createElement("b"), d = document.createElement("span");
+    b.className = "card"; i.src = `/sketches/${s.id}.svg?${s.changed}`; i.alt = ""; t.textContent = name(s);
+    d.textContent = `${when(s.started)}, ${s.now ? "on the page now" : lines(s.lines)}`;
+    b.append(i, t, d); b.onclick = () => view(s.id); return b;
+  }));
+}
+async function view(id) {
+  const s = await (await fetch(`/sketches/${id}.json`, { cache: "no-store" })).json(), info = list.find((x) => x.id === id);
+  // one track of lines and erasings: each line at the speed it was drawn, the waits between them shortened
+  track = []; total = 0; let end = null;
+  for (const i of s.items) {
+    const p = i.points, from = p ? p[0][4] : i.t, to = p ? p[p.length - 1][4] : i.t;
+    total += end === null ? 0 : Math.min(PAUSE, Math.max(0, from - end));
+    track.push({ ...i, at: total }); total += p ? to - from : 250; end = to;
+  }
+  open = s; tau = total; playing = false; drop(false);
+  $("grid").hidden = $("none").hidden = true; $("view").hidden = $("back").hidden = false; $("title").textContent = "";
+  $("name").textContent = name(s);
+  const rubbed = s.items.filter((i) => i.op === "stroke").length - info.lines;
+  $("facts").textContent = `${when(s.started)}. ${lines(info.lines)}${rubbed ? `, ${rubbed} erased` : ""}. ${secs(s.changed - s.started)} from the first line to the last.`;
+  $("svg").href = `/sketches/${id}.svg`; $("svg").download = `sketch-${id}.svg`;
+  $("drop").hidden = info.now; $("note").textContent = info.now ? "On the page now. Erase the page before deleting it here." : "";
+  draw(); picture(id);
+}
+function draw() {
+  const off = new Set(), k = $("cv").width;
+  for (const i of track) if (i.at <= tau) for (const id of i.ids || []) i.op === "erase" ? off.add(id) : off.delete(id);
+  g.fillStyle = "#c8c8c8"; g.fillRect(0, 0, k, k); g.strokeStyle = "#111"; g.lineCap = g.lineJoin = "round";
+  for (const i of track) {
+    if (i.op !== "stroke" || i.at > tau || off.has(i.id)) continue;
+    const p = i.points, t = p[0][4] + tau - i.at; let n = p.length;
+    if (p[n - 1][4] > t) { n = p.findIndex((q) => q[4] > t); }
+    const even = p.every((q) => q[3] === p[0][3]);
+    g.lineWidth = p[0][3] / 120 * k; g.beginPath(); g.moveTo(p[0][0] * k, p[0][1] * k); g.lineTo(p[0][0] * k + 0.01, p[0][1] * k);
+    for (let j = 1; j < n; j++) {
+      if (!even) { g.stroke(); g.beginPath(); g.moveTo(p[j - 1][0] * k, p[j - 1][1] * k); g.lineWidth = p[j][3] / 120 * k; }
+      g.lineTo(p[j][0] * k, p[j][1] * k);
+    }
+    g.stroke();
+  }
+  $("at").value = total ? 1000 * tau / total : 1000; $("clock").textContent = `${secs(tau)} of ${secs(total)}`; $("play").textContent = playing ? "Pause" : "Replay";
+}
+function picture(id) { $("cv").toBlob((b) => { URL.revokeObjectURL($("png").href); $("png").href = URL.createObjectURL(b); $("png").download = `sketch-${id}.png`; }); }
+function tick(now) {
+  if (!playing) return;
+  tau = Math.min(total, tau + (now - before) * speed); before = now;
+  if (tau >= total) playing = false;
+  draw(); if (playing) requestAnimationFrame(tick);
+}
+$("play").onclick = () => { playing = !playing; if (playing) { if (tau >= total) tau = 0; before = performance.now(); requestAnimationFrame(tick); } draw(); };
+$("at").oninput = () => { playing = false; tau = total * $("at").value / 1000; draw(); };
+$("speed").onclick = (e) => { if (!e.target.dataset.x) return; speed = Number(e.target.dataset.x); for (const b of $("speed").children) b.classList.toggle("on", b === e.target); };
+function all() { open = null; playing = false; seen = ""; $("view").hidden = $("back").hidden = true; $("grid").hidden = false; $("title").textContent = "Sketches"; refresh(); }
+$("back").onclick = all;
+let sure = false;
+function drop(on) { sure = on; $("drop").textContent = on ? "Tap again to delete" : "Delete"; }
+$("drop").onclick = async () => {
+  if (!sure) return drop(true);
+  const r = await fetch("/delete", { method: "POST", body: JSON.stringify({ id: open.id }) });
+  if (r.ok) all(); else { drop(false); $("note").textContent = (await r.json()).error; }
+};
+if (location.hash === "#page" && parent !== window) { $("close").hidden = false; $("close").onclick = () => parent.postMessage("close", location.origin); }
+refresh().then(() => { const id = new URLSearchParams(location.search).get("id"); if (id) view(id); });
+setInterval(refresh, 2000);
+</script></body></html>

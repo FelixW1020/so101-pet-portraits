@@ -513,7 +513,7 @@ def main():
         preview(trajs, kept, s, Path(a.out) / "preview.png"); print(f"Picture: {a.out}/preview.png")
         return
     import rig
-    rig.run(trajs, s, a, kept, names, info)
+    rig.run(trajs, s, a, kept, names, dict(info, name=Path(a.strokes).stem))
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ Ctrl+C at any time: the pen lifts 2 cm and the arm holds. Last resort and the wa
 | 1 | `node ../ipad/server.js` in its own window | Serves the page | On the iPad open `http://<Mac's address>:8766`, tap "full screen". Measure the 100 mm bar with a ruler: if it is not 100, add `?pxmm=` (5.197 x 100 / your number) to the address |
 | 2 | `$PY ipad.py watch` | Prints strokes | Draw with a finger, then with the stylus. Does each stroke arrive in one piece? Then Ctrl+C |
 | 3 | `$PY rig.py handoff GO`, `release GO`, lay the stylus in, `grip GO` | As with the marker | Tape round jaws and stylus |
+| 4-5 | **Instead of steps 4 and 5:** `$PY byhand.py GO` | Four motors go loose after a countdown on the iPad; the jaws and the roll keep holding. Eight rings appear on the iPad | Hold the arm with both hands BEFORE it starts. Put the stylus on each ring, hold still for a second, lift. Then go on with step 6 |
 | 4 | `$PY page.py --ipad --pen 9.0 --save` | Saves the iPad placement | Measure closed fingertips to stylus tip, type it in place of 9.0 |
 | 5 | `$PY rig.py photo-pose GO`, then `$PY ipad.py look --save --i-may-use-the-camera` | Finds the iPad by its six tags, says how to shift it | Shift it as told, repeat until "It lies well" |
 | 6 | `$PY rig.py touch --ipad GO` | Taps five points, then the first one again to see whether anything slid. Until the first tap it waits for Enter at each 0.5 mm; after that the iPad stops it. It stops and lifts by itself if the iPad stays silent for 5 s | First point: watch from the side. Stop with `q` if the tip presses and the iPad says nothing |
@@ -25,3 +26,6 @@ Do not leave full screen after step 6: the page would move on the glass (the arm
 If the iPad gets pushed: step 5 again. For three hours after step 6 the tags alone give its exact place, as long as the CAMERA stays where it is.
 Tilting the camera or moving it back is noticed; walking it round the iPad is not. If in doubt, repeat step 6.
 Every run leaves the true strokes as `*.strokes.json` in its folder in `out/`, and all of them in `../runs/ipad/strokes.jsonl`.
+
+**The page** has Eraser, Undo, Erase all and Sketches between the lower tags. They are locked while the arm draws. The arm does not start while the eraser is on or the sketches are open.
+Every sketch is saved by itself in `../runs/ipad/sketches/` (.json with every step, .svg) and can be replayed at `http://<Mac's address>:8766/gallery`, on the Mac too. That page does not count as a second drawing page.

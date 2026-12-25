@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -61,16 +62,17 @@ class Screen:
         if not pads[0]["visible"]:
             raise RuntimeError("the page is not in front on the iPad")
         if not pads[0]["ready"]:
-            raise RuntimeError("the button is still on the iPad's page: tap 'Tap for full screen' first")
+            raise RuntimeError("the iPad's page is not ready to be drawn on: tap 'Tap for full screen', switch the eraser off, or close the sketches")
         if self.shape not in (None, [pads[0]["w"], pads[0]["h"]]):
             raise RuntimeError("the page changed its size on the iPad, so it no longer lies where it was touched: did it leave full screen? Tap it back to full screen, then `rig.py touch --ipad`")
         return pads[0]
 
-    def clear(self):
-        """Empty page; returns once the iPad says it shows it."""
+    def clear(self, name=""):
+        """Empty page; returns once the iPad says it shows it. name: what the arm will draw. The sketch is saved under it,
+        and the page's erase buttons are locked until close(), or until this program has been silent for 30 s."""
         self.pad = self.shape = None; p = self.alive(); self.pad, self.shape = p["page"], [p["w"], p["h"]]
         n = self._get("/state")["clear"] + 1; since = self._get("/events?since=1000000000")["next"]
-        self._get("/state", dict(clear=n))
+        self._get("/state", dict(clear=n, name=name, arm=bool(name)))
         for _ in range(40):
             if any(e["type"] == "shows" and e["clear"] == n for e in self.events(since)):
                 self.kept, self.at = [], since
@@ -124,7 +126,10 @@ class Screen:
         return answer
 
     def close(self):
-        pass
+        try:
+            self._get("/state", dict(arm=False))
+        except OSError:
+            pass
 
 
 # -- the iPad's place from its tags
@@ -274,6 +279,45 @@ def test_place(shot, ok, ppm=8):
     ok("before any touch: roughly", max(rough) < 8, f"within {', '.join(f'{v:.1f}' for v in rough)} mm, if the camera did not move since its old calibration")
 
 
+def test_sketches(ok):
+    """Eraser, Undo, Erase all, the saved sketches and the gallery, by pressing the page's own buttons."""
+    import cv2
+    tmp = Path(tempfile.mkdtemp()); port = PORT + 22; url = f"http://127.0.0.1:{port}"
+    serve = lambda: subprocess.Popen(["node", str(HERE.parent / "ipad/server.js"), str(port), str(tmp / "s.jsonl")], stdout=subprocess.DEVNULL)
+
+    def chrome(path, shot):
+        subprocess.run(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={tmp / shot}", "--no-first-run",
+                        "--window-size=1180,820", "--virtual-time-budget=6000", f"--screenshot={tmp / shot}.png", url + path], check=True, capture_output=True, timeout=40)
+        (HERE / "out").mkdir(exist_ok=True); im = cv2.imread(str(tmp / shot) + ".png"); cv2.imwrite(str(HERE / f"out/ipad_{shot}.png"), im); return im
+    server = serve()
+    try:
+        time.sleep(0.6); scr = Screen(url); chrome("/#selftest-tools", "tools"); got = scr._get("/sketches"); one = scr._get(f"/sketches/{got[-1]['id']}.json") if got else {}
+        ok("Erase all starts a new sketch and keeps the old one", [(g["lines"], g["now"], g["by"]) for g in got] == [(2, True, "hand"), (2, False, "hand")], str([(g["lines"], g["now"]) for g in got]))
+        ok("eraser and Undo work on whole lines, and the sketch remembers every step", [i["op"] for i in one.get("items", [])] == ["stroke"] * 3 + ["erase", "restore", "erase"] and one["items"][3]["ids"] == [one["items"][1]["id"]] and one["items"][5]["ids"] == [one["items"][2]["id"]], " ".join(i["op"] for i in one.get("items", [])))
+        ok("the eraser never counts as a touch", sum(e["type"] == "down" for e in scr.events(0)) == 5, f"{sum(e['type'] == 'down' for e in scr.events(0))} touches for 5 lines")
+        im = chrome("/", "reloaded"); k = 132 / 25.4; at = lambda x, y: int(im[round(410 + y * k), round(590 + x * k)].max())
+        ok("a reloaded page shows the drawing again", at(-30, -30) < 60 and at(-30, 30) < 60 and at(-30, 0) > 150)
+        server.terminate(); server.wait(); server = serve(); time.sleep(0.6)
+        ok("sketches outlive a restart of the server", [g["id"] for g in scr._get("/sketches")] == [g["id"] for g in got] and scr._get("/state")["clear"] == 1)
+        scr._get("/state", dict(clear=2, name="circle", arm=True)); line = lambda y: [[x / 20, y, None, 1.2, 1e12 + 100 * x] for x in range(21)]
+        scr._get("/ev", dict(page="p", events=[dict(seq=0, type="stroke", clear=2, points=line(0.5))]))
+
+        def refused(path, body):
+            try:
+                scr._get(path, body); return False
+            except urllib.error.HTTPError as e:
+                return e.code == 409
+        busy = refused("/erase", {}); scr.close(); mine = scr._get("/sketches")[0]
+        ok("nobody erases while the arm draws, and its sketch carries its name", busy and (mine["by"], mine["name"], mine["lines"]) == ("arm", "circle", 1) and not scr._get("/state")["busy"])
+        kept = refused("/delete", dict(id=mine["id"])); scr._get("/erase", {}); scr._get("/delete", dict(id=mine["id"]))
+        ok("a sketch can be deleted once it is off the page, into a folder", kept and len(scr._get("/sketches")) == 2 and len(list((tmp / "sketches/deleted").iterdir())) == 2)
+        chrome("/gallery", "gallery"); chrome(f"/gallery?id={got[-1]['id']}", "sketch")
+    finally:
+        server.terminate()
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test():
     """The real page and server, in a headless Chrome of the iPad's size."""
     import cv2
@@ -298,7 +342,7 @@ def test():
         half = 60 * k; shot = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)[int(mid[1] - half):int(mid[1] + half), int(mid[0] - half):int(mid[0] + half)]
         shot = cv2.resize(np.clip((160 - shot.astype(np.float32)) / (160 - 17), 0, 1), (224, 224), interpolation=cv2.INTER_AREA); mine = ink(s)   # 160: the page's thin grey frame does not count
         ok("ipad.ink() draws what the screen shows", (np.abs(shot - mine)).sum() / shot.sum() < 0.08, f"differs on {100 * np.abs(shot - mine).sum() / shot.sum():.0f}% of the ink")
-        test_place(im, ok)
+        test_place(im, ok); test_sketches(ok)
         cv2.imwrite(str(HERE / "out/ipad_page.png"), cv2.resize(im, (1180, 820), interpolation=cv2.INTER_AREA))
     finally:
         server.terminate()

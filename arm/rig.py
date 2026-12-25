@@ -664,7 +664,7 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
         from ipad import Screen
         if s.soft > 0:
             sys.exit("No ink on the iPad: setup.json says a brush is in the jaws.")
-        cam = Screen(); cam.clear()                    # before the arm wakes up: is the page there at all?
+        cam = Screen(); cam.clear(info.get("name") or "drawing")                    # before the arm wakes up: is the page there at all?
         if cam.shape != s.screen and a.mode == "paper":
             sys.exit(f"The iPad's page was {s.screen} points when it was touched and is {cam.shape} now, so it lies elsewhere on the glass: full screen again, or `rig.py touch --ipad`.")
     elif not a.no_photo:
@@ -702,7 +702,7 @@ def main():
     screen = None
     if a.ipad:
         from ipad import Screen
-        screen = Screen(); screen.clear()
+        screen = Screen(); screen.clear("touch points")
     m, rig = connect(s, look_only=a.cmd == "status")
     if a.cmd == "status":
         m.describe(rig.arm); rig.arm.bus.disconnect(disable_torque=False)
@@ -741,6 +741,8 @@ def main():
         guarded(rig, job, lift=a.cmd not in NO_LIFT)
     finally:
         rig.arm.bus.disconnect(disable_torque=False)
+        if screen:
+            screen.close()
 
 
 def point(rig, name):
