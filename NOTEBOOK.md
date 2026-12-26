@@ -529,3 +529,6 @@ Only the leopard is missing.
 - *Found on the way:* the arm's drawings were saved as "drawn by hand" because `rig.py` emptied the page a second time without a name. That also let anyone erase the page while the arm drew. Fixed; a drawing
   asked for in `talk.py` now carries its words as its name.
 - *To look at before the next arm session:* `check.py rig` fails 2 of 18 checks (touching five points, paper strokes up to 3.6 mm deep). The version before today's change fails the same two, so it is older.
+  Looked at in the evening: both are near misses in the paper mode (plane 1.03 mm off with 1.0 allowed; a stroke that just loses the paper). The three iPad checks pass. Not a reason to wait on the iPad.
+- *The table camera went dead at 23:54:* ffmpeg ignored the polite request to stop and five of them blocked the camera. The page now ends them the hard way.
+- *Empty jaws stop at 1340, with the taped pencil at 1348 (1336 last night):* `grip` cannot tell whether it holds anything. Look with the gripper camera.

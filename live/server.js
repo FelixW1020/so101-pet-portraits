@@ -33,8 +33,8 @@ function camera(which) {
   run.on("error", (e) => over(e.message)); run.on("close", () => over("the camera stopped"));
   return c;
 }
-setInterval(() => { for (const c of Object.values(cams)) if (c.run && Date.now() - c.seen > 3000) { const run = c.run; c.run = c.jpg = null; run.kill(); } }, 500);
-const stop = () => { for (const c of Object.values(cams)) c.run?.kill(); ears?.kill(); process.exit(); };
+setInterval(() => { for (const c of Object.values(cams)) if (c.run && Date.now() - c.seen > 3000) { const run = c.run; c.run = c.jpg = null; run.kill("SIGKILL"); } }, 500);
+const stop = () => { for (const c of Object.values(cams)) c.run?.kill("SIGKILL"); ears?.kill(); process.exit(); };
 process.on("SIGINT", stop); process.on("SIGTERM", stop);
 
 // -- the voice
