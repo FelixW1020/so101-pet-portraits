@@ -3,6 +3,12 @@
 Work in progress. The goal: **say an animal out loud, and a low-cost SO-101 robot arm draws it**, without anyone recording drawing
 demonstrations. (Until 24 December the plan was to start from a photo.)
 
+![the arm draws a white fox on the iPad, sped up](docs/img/17_white_fox.gif)
+
+Asked for by voice: "a white fox", 26 December, sped up about 20 times. Videos: [close-up](docs/video/white_fox_closeup.mp4) and [whole arm](docs/video/white_fox_timelapse.mp4) (9 times
+faster), [full length](docs/video/white_fox_full_length.mp4) (4 min), [the first try](docs/video/white_fox_first_try_timelapse.mp4) before the correction, and
+["a cat"](docs/video/cat_timelapse.mp4), where three lines left no ink.
+
 **Status, 26 December 2026.**
 - *Listening works:* Whisper runs on the Mac and understood 20 of 20 spoken requests.
 - *A request becomes a drawing in about a second,* for 119 animals. It is looked up among 28,065 line drawings made for this project, because that beat the model trained to
