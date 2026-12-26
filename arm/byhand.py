@@ -26,6 +26,7 @@ FREE = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex"]
 RINGS = [((.5, .5), "touch the ring, hold still, lift"), ((.15, .15), "the ring"), ((.85, .15), "the ring"), ((.85, .85), "the ring"), ((.15, .85), "the ring"),
          ((.5, .5), "the middle, a bit more upright if it goes"), ((.5, .5), "the middle, stylus leaning flatter"), ((.5, .2), "the ring, any angle")]
 NEAR, STILL_S = 0.25, 0.4      # page fractions a touch may lie from its ring; s it must last
+NUDGE = 1.0                    # deg the base must be pushed aside to show that somebody holds the arm
 LEANS = 15.0                   # deg the pen angles must differ, or length and place cannot be told apart
 #       pen out, side, up  | height, slopes over the page | fwd, left, turn(deg)
 EXPECT = np.array([9.0, 0, 0, 0.7, 0, 0, ipad.FWD, 0, 0]); LOOSE = np.array([4.0, 0.4, 0.4, 0.8, 0.3, 0.3, 8.0, 8.0, 30.0])
@@ -124,8 +125,13 @@ def main():
     raw = lambda: np.array(kin.to_deg(arm.bus.sync_read("Present_Position", normalize=False, num_retry=3))[:5], float)
     try:
         arm.start(unfold=False); arm.check_heat()
-        for k in range(8, 0, -1):
-            tell(f"Hold the arm with both hands: it goes loose in {k}"); time.sleep(1)
+        tell("Hold the arm with both hands, then push it gently sideways"); pan, t0 = raw()[0], time.time()
+        while abs(raw()[0] - pan) < NUDGE:                 # nobody there: it would drop on the glass
+            if time.time() - t0 > 180:
+                raise RuntimeError("nobody pushed the arm for 3 minutes: the motors stay on")
+            time.sleep(0.05)
+        for k in range(5, 0, -1):
+            tell(f"Felt it. Keep holding: the arm goes loose in {k}"); time.sleep(1)
         scr.forget(); arm.bus.disable_torque(FREE, num_retry=3); off = True
         touches = collect(raw, scr, tell)
         np.save(ipad.HERE / "out/byhand.npy", np.array([np.c_[a, b] for a, b in touches], dtype=object), allow_pickle=True)

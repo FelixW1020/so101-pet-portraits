@@ -532,3 +532,11 @@ Only the leopard is missing.
   Looked at in the evening: both are near misses in the paper mode (plane 1.03 mm off with 1.0 allowed; a stroke that just loses the paper). The three iPad checks pass. Not a reason to wait on the iPad.
 - *The table camera went dead at 23:54:* ffmpeg ignored the polite request to stop and five of them blocked the camera. The page now ends them the hard way.
 - *Empty jaws stop at 1340, with the taped pencil at 1348 (1336 last night):* `grip` cannot tell whether it holds anything. Look with the gripper camera.
+
+**26 Dec, 00:00: calibrated again, with the iPad closer** (pencil clamped by Felix, taped, squeeze 45)
+
+- *Pencil length without a ruler:* the table camera's picture against the length worked out from the joints agrees with last night's 9.4 cm.
+- *Pencil at 61 deg instead of 50.* The iPad lies 26.3 cm out (29 last night), where 50 deg is out of reach for the shoulder at the near edge. At 61 every joint keeps 10 deg or more.
+- *Only 4 of 6 tags readable:* Safari's bar covers part of the upper two. Four are now enough for the rough look.
+- *Five touches at stiffness 32, no false stops:* on a plane within 0.8 mm, 1.1 mm left over the page after correction; back at the first point 0.6 mm beside the first tap and 0.3 mm in height. The iPad did not slide.
+- `byhand.py` now waits for a push on the arm before the motors go loose, so that it cannot drop when nobody holds it. (Not used: Felix preferred the touches.)

@@ -98,7 +98,7 @@ def _project(par, mm, centre):
     return centre + (u - centre) * (1 + par[8] * (d ** 2).sum(1, keepdims=True))
 
 
-def fit(img, scale=1.0, min_tags=4, layout=None, size=None):
+def fit(img, scale=1.0, min_tags=4, layout=None, size=None, spread=100):
     """Fit the sheet to every tag corner found. `scale` = measured length of the 100 mm bar / 100.
     layout, size: other tags than the printed sheet's (the iPad's). Returns (function mm -> pixels, info)."""
     from scipy.optimize import least_squares
@@ -108,7 +108,7 @@ def fit(img, scale=1.0, min_tags=4, layout=None, size=None):
     mm = np.concatenate([tag_corners(i, layout, size) * scale for i in tags])
     px = np.concatenate([tags[i] for i in tags]).astype(float)
     span = np.ptp(mm, axis=0)
-    if span.min() < 100:
+    if span.min() < spread:
         raise RuntimeError("the tags seen are all on one side of the page: something hides the others")
     centre = np.array([img.shape[1], img.shape[0]]) / 2
     H0, _ = cv2.findHomography(mm / 100, (px - centre) / 100, cv2.RANSAC, 0.03)
