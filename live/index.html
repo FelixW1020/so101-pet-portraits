@@ -11,10 +11,11 @@
   body { background: #fff; color: var(--ink); font: 16px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
   button:focus-visible { outline: 3px solid var(--asked); outline-offset: 3px; border-radius: 4px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 44px; max-width: 1500px; min-height: 100vh; margin: 0 auto; padding: 32px 36px; align-content: center; }
+  main { max-width: max(720px, min(1500px, (100vh - 232px) * 16 / 9 + 72px)); min-height: 100vh; margin: 0 auto; padding: 28px 36px; display: flex; flex-direction: column; justify-content: center; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 28px; margin-bottom: 18px; }
 
   #stage { position: relative; aspect-ratio: 16 / 9; background: var(--panel); border-radius: 6px; overflow: hidden; }
-  #stage > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #stage > img, #stage > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #paper { position: absolute; inset: 0; display: grid; grid-template-columns: 38% 1fr; align-items: center; background: var(--panel); }
   #paper p { padding: 0 0 0 9%; font-size: clamp(24px, 3.1vw, 46px); line-height: 1.12; letter-spacing: -.02em; font-weight: 600; text-wrap: balance; }
   svg { display: block; height: 100%; width: 100%; min-height: 0; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: .95; }
@@ -25,37 +26,28 @@
   .camera #paper p { display: none; }
   .camera #paper svg { stroke-width: 1.5; }
   #wait { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; color: var(--soft); text-align: center; }
-  #words { position: absolute; inset: 0; display: grid; align-items: center; padding: 0 9%; font-size: clamp(26px, 3.6vw, 54px); line-height: 1.1; letter-spacing: -.025em; font-weight: 600; text-wrap: balance; }
 
   #bar { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 16px; }
   #bar { align-items: center; }
   #bar button { position: relative; padding: 6px 0; color: var(--soft); }
   #bar button:hover { color: var(--ink); }
   #bar button:disabled { opacity: .4; cursor: default; }
-  #bar .voice { margin-left: auto; display: flex; align-items: center; gap: 22px; }
+  #bar .voice { margin-left: auto; display: flex; align-items: center; gap: 14px; } #bar .voice #another { margin-right: 8px; }
+  #bar .pill { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600; } #bar .pill:hover { background: #000; color: #fff; }
+  #bar .pill.quiet, #bar .pill.quiet:hover { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  #bar #stop, #bar #stop:hover { background: var(--live); } #stop::before { content: ""; width: 12px; height: 12px; border-radius: 2px; background: #fff; }
   /* the ring grows with the voice, so it can be seen that the microphone hears */
-  #bar #speak { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 20px 0 16px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600;
-    box-shadow: 0 0 0 calc(var(--loud, 0) * 12px) rgb(217 45 32 / .2); transition: box-shadow .09s linear, background .15s; }
-  #bar #speak:hover { background: #000; color: #fff; } #bar #speak.listening, #bar #speak.listening:hover { background: var(--live); }
+  #bar #speak.listening, #bar #speak.listening:hover { background: var(--live); color: #fff; box-shadow: 0 0 0 calc(var(--loud, 0) * 12px) rgb(217 45 32 / .2); transition: box-shadow .09s linear; }
   #speak svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; }
   #bar [aria-pressed=true] { color: var(--ink); font-weight: 600; box-shadow: 0 2px 0 var(--ink); border-radius: 0; }
   #bar .on::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--live); }
-  #caption { margin-top: 10px; max-width: 68ch; min-height: 4.4em; color: var(--soft); }
+  #caption { margin-top: 10px; max-width: 76ch; min-height: 2.9em; color: var(--soft); }
 
   h1 { font-size: 23px; line-height: 1.2; letter-spacing: -.015em; font-weight: 600; text-wrap: balance; }
-  #status { margin-top: 10px; color: var(--soft); } #status.busy { color: var(--ink); font-weight: 600; }
-  h2 { margin: 34px 0 4px; font-size: 16px; font-weight: 600; }
-  ol { list-style: none; padding: 0; }
-  li { border-top: 1px solid var(--line); }
-  li button { display: block; width: 100%; padding: 11px 0; }
-  li button:hover b, li [aria-pressed=true] b { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
-  li b { display: block; font-weight: 500; line-height: 1.3; } li time { color: var(--soft); font-size: 14px; }
-  #more { padding: 11px 0; color: var(--soft); border-top: 1px solid var(--line); width: 100%; } #more:hover { color: var(--ink); }
+  #status { color: var(--soft); } #status.busy { color: var(--ink); font-weight: 600; } #status.busy::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--live); }
 
   @media (max-width: 900px) {
-    main { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 22px 18px 40px; align-content: start; }
-    aside { display: contents; } aside > header { order: -1; } h2 { margin-top: 0; }
-    #paper p { font-size: 22px; } #caption { min-height: 0; } #bar .voice { margin-left: 0; width: 100%; flex-direction: row-reverse; justify-content: flex-end; padding-top: 6px; }
+    main { padding: 22px 18px; justify-content: flex-start; } #paper p { font-size: 22px; } #caption { min-height: 0; } #bar .voice { margin-left: 0; width: 100%; flex-wrap: wrap; padding-top: 6px; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .fresh path { stroke-dasharray: 1 1.2; animation: draw var(--for) var(--at) ease-in-out both; }
@@ -63,26 +55,21 @@
   }
 </style></head>
 <body><main>
-  <section>
-    <div id="stage">
-      <div id="wait" hidden></div>
-      <img id="cam" alt="" hidden><img id="pic" alt="" hidden>
-      <div id="paper" hidden><p></p><svg viewBox="-4 -4 128 128" role="img"><g class="asked"></g><g class="drawn"></g></svg></div>
-      <div id="words" hidden></div>
-    </div>
-    <div id="bar" hidden><button data-view="drawing">Drawing</button><button data-view="table">Table camera</button><button data-view="gripper">Gripper camera</button>
-      <span class="voice"><button id="another" hidden>Another drawing</button><button id="speak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Say an animal</span></button></span></div>
-    <p id="caption" aria-live="polite"></p>
-  </section>
-  <aside>
-    <header><h1>A robot arm that draws the animal you say</h1><p id="status" role="status" hidden></p></header>
-    <div><h2>Updates</h2><ol id="list"></ol><button id="more" hidden></button></div>
-  </aside>
+  <header><h1>A robot arm that draws the animal you say</h1><p id="status" role="status" hidden></p></header>
+  <div id="stage">
+    <div id="wait" hidden></div>
+    <img id="cam" alt="" hidden><video id="clip" controls playsinline hidden></video>
+    <div id="paper" hidden><p></p><svg viewBox="-4 -4 128 128" role="img"><g class="asked"></g><g class="drawn"></g></svg></div>
+  </div>
+  <div id="bar" hidden><button data-view="drawing">Drawing</button><button data-view="table">Table camera</button><button data-view="gripper">Gripper camera</button><button data-view="video" hidden>Video</button>
+    <span class="voice"><button id="another" hidden>Another drawing</button><button id="speak" class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Say an animal</span></button>
+      <button id="rest" class="pill quiet" hidden>To rest pose</button><button id="send" class="pill" hidden>Send</button><button id="stop" class="pill" hidden>Stop</button></span></div>
+  <p id="caption" aria-live="polite"></p>
 </main>
 <script>
-const $ = (id) => document.getElementById(id), SVG = "http://www.w3.org/2000/svg", SHOWN = 5;
-let view = "", now = null, updates = [], all = false, drawn = "", asked = "";
-const clean = (s) => (s || "").replace(/_/g, " "), quote = (s) => `“${s}”`;
+const $ = (id) => document.getElementById(id), SVG = "http://www.w3.org/2000/svg";
+let view = "", now = null, drawn = "", asked = "", refused = "", sending = false;
+const clean = (s) => (s || "").toLowerCase().replace(/[^a-z]+/g, " ").trim(), quote = (s) => `“${s}”`;
 const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // -- the drawing: in blue what was asked for, in black what the pencil has drawn so far
@@ -97,7 +84,7 @@ function strokes(g, lines, fresh) {
 }
 function drawing() {
   const r = now?.request, p = now?.page, [blue, black] = $("paper").querySelectorAll("g");
-  const mine = p && r && clean(p.name) === r.text.toLowerCase(), old = p && !mine && r && r.at > p.at;      // a newer request hides the drawing before it
+  const mine = p && r && clean(p.name) === clean(r.text) && p.at > r.at, old = p && !mine && r && r.at > p.at;      // a newer request hides the drawing before it
   const want = r && (mine || !p || old) ? r : null, have = p && !old ? p : null;
   if (asked !== (want?.id || "")) { strokes(blue, want?.lines || [], true); asked = want?.id || ""; }
   if (drawn !== (have?.id || "") || (have && have.lines.length < black.childElementCount)) { strokes(black, have?.lines || [], true); drawn = have?.id || ""; }
@@ -108,12 +95,13 @@ function drawing() {
   return { want, have };
 }
 function words() {
-  const { want, have } = drawing(), s = $("status");
+  const { want, have } = drawing(), s = $("status"), go = now?.run;
   s.hidden = !now; s.className = now?.arm ? "busy" : "";
-  s.textContent = now?.arm ? `The arm is drawing${have ? `: line ${have.lines.length}${want ? ` of ${want.lines.length}` : ""}` : ""}` : "Not drawing right now";
-  if (said) $("caption").textContent = said;
-  else if (view === "drawing") $("caption").textContent = !want && !have ? "Nothing drawn yet." : want && have ? "Blue is the drawing asked for. Black is what the pencil has drawn." :
-    want ? `${want.lines.length} lines, ready for the arm. Asked for on ${when(want.at)}.` : `${have.lines.length} lines drawn with the pencil, begun on ${when(have.at)}.`;
+  s.textContent = go?.on ? go.stopping ? "Stopping" : { ready: "Getting the arm ready", resting: "Going back to its rest pose" }[go.phase] || (go.lines ? `Drawing line ${go.line} of ${go.lines}` : "Starting to draw") : now?.arm ? "The arm is drawing" : "Not drawing right now";
+  $("caption").textContent = refused || said || (go?.on ? "Hands off the iPad. Stop, or the Esc key, lifts the pencil." : go?.rest ? `${go.phase === "stopped" ? "Stopped" : "It didn't work"}. ${go.why && go.why !== "Stopped" && go.why !== "Ctrl+C" ? go.why + ". " : ""}The arm is holding still.` :
+    go?.phase === "failed" || go?.phase === "stopped" ? go.why + "." : view === "video" ? "Your voice, then the drawing sped up. It is only on this Mac." : view === "table" ? "Live from above the table, with the drawing in the corner." : view === "gripper" ? "Live from the gripper, with the drawing in the corner." :
+    !want && !have ? "Nothing drawn yet." : want && have ? go?.making ? "Drawn. The video is being made." : "Blue is the drawing asked for. Black is what the pencil has drawn." :
+    want ? `${want.lines.length} lines. Send starts the arm, so take your hands off the iPad first.` : `${have.lines.length} lines drawn with the pencil, begun on ${when(have.at)}.`);
 }
 
 // -- cameras: one picture after the other, only while this page is in front
@@ -140,34 +128,43 @@ async function watch(which) {
 }
 const button = (which, on) => document.querySelector(`[data-view=${which}]`).classList.toggle("on", on);
 
-// -- what the big picture shows: "drawing", "table", "gripper" or the time of an update
+// -- what the big picture shows: "drawing", "table", "gripper" or "video"
 function show(v) {
-  view = v; turn++; if (!busy()) said = "";
-  const u = updates.find((x) => x.at === v), cam = v === "table" || v === "gripper";
-  for (const b of document.querySelectorAll("#bar button, #list button")) { b.setAttribute("aria-pressed", b.dataset.view === v); b.classList.remove("on"); }
+  view = v; turn++; refused = ""; if (!busy()) said = "";
+  const cam = v === "table" || v === "gripper", clip = $("clip");
+  for (const b of document.querySelectorAll("#bar [data-view]")) { b.setAttribute("aria-pressed", b.dataset.view === v); b.classList.remove("on"); }
   $("stage").className = cam ? "camera" : ""; $("wait").hidden = $("cam").hidden = true;
-  $("pic").hidden = !u?.picture; $("words").hidden = !u || !!u.picture;
-  if (u) { $("pic").src = u.picture ? "../" + u.picture : ""; $("pic").alt = u.picture ? u.title : ""; $("words").textContent = u.title; $("caption").textContent = u.text; }
-  words(); $("paper").hidden = !(v === "drawing" || (cam && (asked || drawn)));
-  if (cam) { $("caption").textContent = v === "table" ? "Live from above the table, with the drawing in the corner." : "Live from the gripper, with the drawing in the corner."; watch(v); }
+  clip.hidden = v !== "video"; if (v === "video") clip.src = "/clip.mp4?" + Date.now(); else { clip.pause(); clip.removeAttribute("src"); }
+  face(); words(); $("paper").hidden = !(v === "drawing" || (cam && (asked || drawn)));
+  if (cam) watch(v);
 }
-$("bar").onclick = $("list").onclick = (e) => { const b = e.target.closest("[data-view]"); if (b) show(b.dataset.view); };
+$("bar").onclick = (e) => { const b = e.target.closest("[data-view]"); if (b) show(b.dataset.view); };
 
-// -- the voice: one click, one sentence through the Mac's microphone, one drawing. The arm stays still.
+// -- the voice: one click, one sentence through the Mac's microphone, one drawing. The arm stays still until Send.
 let voice = { phase: "off" }, said = "", asking = false;
 const busy = () => ["opening", "listening", "thinking"].includes(voice.phase);
-const SAYS = { opening: "Getting ready to listen…", listening: "Say an animal and what it does, like “a sleeping cat”.", thinking: "Working out what you said…", nothing: "I didn't catch that. Try again, a little closer to the Mac.",
+const SAYS = { opening: "Getting ready to listen…", listening: "Say an animal and what it does, like “a sleeping cat”. Your voice and the table camera are being recorded.", thinking: "Working out what you said…", nothing: "I didn't catch that. Try again, a little closer to the Mac.",
   silent: "The microphone gives no sound at all. Allow it in System Settings, Privacy & Security, Microphone, for the app that runs this page's server." };
 async function tell(what) {
   try { const a = await fetch("/voice", { method: "POST", body: JSON.stringify({ do: what }) }); if (a.ok) voice = await a.json(); return a.ok; } catch { return false; }
 }
 function face() {
-  const b = $("speak"), on = voice.phase === "listening";
-  b.classList.toggle("listening", on); b.style.setProperty("--loud", on ? voice.level || 0 : 0); b.disabled = !!now?.arm || voice.phase === "opening" || voice.phase === "thinking";
+  const b = $("speak"), on = voice.phase === "listening", go = now?.run, arm = !!now?.arm, ask = !!now?.request && !busy() && !arm;
+  b.classList.toggle("listening", on); b.classList.toggle("quiet", ask); b.style.setProperty("--loud", on ? voice.level || 0 : 0); b.disabled = arm || voice.phase === "opening" || voice.phase === "thinking";
   b.lastElementChild.textContent = { opening: "Getting ready", listening: "Listening", thinking: "One moment" }[voice.phase] || "Say an animal";
-  $("another").hidden = !now?.request || busy() || view !== "drawing"; $("another").disabled = !!now?.arm;
+  b.hidden = !!go?.on; $("send").hidden = !ask; $("send").disabled = sending || !!go?.making; $("stop").hidden = !go?.on; $("stop").disabled = !!go?.stopping; $("rest").hidden = !go?.rest || go.on || busy();
+  $("another").hidden = !ask || view !== "drawing"; document.querySelector("[data-view=video]").hidden = !go?.clip || go.on;
   said = SAYS[voice.phase] || (voice.phase === "unknown" ? `I heard ${quote(voice.heard)}. That isn't one of the ${voice.animals} animals I have drawings of. Try another.` : voice.phase === "error" ? "Listening failed: " + voice.error : "");
 }
+// -- the arm: Send draws the request on show, Stop lifts the pencil, and only then can it be sent to its rest pose
+async function arm(what, more = {}) {
+  let why = "This page's server doesn't answer.";
+  try { why = (await (await fetch("/arm", { method: "POST", body: JSON.stringify({ do: what, ...more }) })).json()).why; } catch {}
+  await look(); refused = why; words();
+}
+$("send").onclick = () => { if (view === "video") show("drawing"); sending = $("send").disabled = true; arm("send", { id: now?.request?.id }).finally(() => { sending = false; face(); }); };
+$("stop").onclick = () => arm("stop"); $("rest").onclick = () => arm("rest");
+addEventListener("keydown", (e) => { if (e.key === "Escape" && (now?.run?.on || sending)) arm("stop"); });
 async function follow() {                                   // until the sentence has become a drawing
   if (asking) return; asking = true;
   while (busy()) { face(); words(); await new Promise((go) => setTimeout(go, 90)); voice = (await get("/voice")) || { phase: "error", error: "the page's server has stopped" }; }
@@ -176,30 +173,19 @@ async function follow() {                                   // until the sentenc
 $("speak").onpointerenter = () => { if (voice.phase === "off") tell("warm"); };
 $("speak").onclick = async () => {
   if (voice.phase === "listening") return tell("stop");
-  if (view !== "drawing" && view !== "table" && view !== "gripper") show("drawing");
-  if (await tell("listen")) follow();
+  if (view === "video") show("drawing");
+  refused = ""; if (await tell("listen")) follow();
 };
-$("another").onclick = async () => { const was = now?.request?.id; if (await tell("another")) for (let i = 0; i < 30 && now?.request?.id === was; i++) { await new Promise((go) => setTimeout(go, 120)); await look(); } };
-$("more").onclick = () => { all = !all; list(); };
-function list() {
-  $("list").replaceChildren(...updates.slice(0, all ? undefined : SHOWN).map((u) => {
-    const li = document.createElement("li"), b = document.createElement("button"), t = document.createElement("b"), d = document.createElement("time");
-    b.dataset.view = u.at; b.setAttribute("aria-pressed", u.at === view); t.textContent = u.title; d.textContent = when(u.at); d.dateTime = u.at;
-    b.append(t, d); li.append(b); return li;
-  }));
-  $("more").hidden = updates.length <= SHOWN; $("more").textContent = all ? "Show fewer" : `Show all ${updates.length}`;
-}
+$("another").onclick = async () => { refused = ""; const was = now?.request?.id; if (await tell("another")) for (let i = 0; i < 30 && now?.request?.id === was; i++) { await new Promise((go) => setTimeout(go, 120)); await look(); } };
 
 const get = async (at) => { try { const a = await fetch(at, { cache: "no-store" }); return a.ok ? await a.json() : null; } catch { return null; } };
-async function news() {
-  const u = await get("updates.json");
-  if (u && JSON.stringify(u) !== JSON.stringify(updates)) { updates = u; list(); }
+async function look() {
+  const was = now?.run?.clip; now = await get("/now"); $("bar").hidden = !now; if (!now) refused = "This page's server has stopped."; else if (refused.startsWith("This page's")) refused = "";
+  face(); words(); if (view === "table" || view === "gripper") $("paper").hidden = !(asked || drawn);
+  if (view === "video" && !now?.run?.clip) show("drawing");
 }
-async function look() { now = await get("/now"); $("bar").hidden = !now; face(); words(); if (now && (view === "table" || view === "gripper")) $("paper").hidden = !(asked || drawn); }
 (async () => {
-  await Promise.all([news(), look()]);
-  show(now?.request || now?.page || !updates.length ? "drawing" : updates[0].at);       // put on the web, the page has updates and no cameras
-  setInterval(news, 5000);
-  if (now) for (;;) { await new Promise((go) => setTimeout(go, now?.arm ? 500 : 1500)); if (!document.hidden) await look(); }
+  await look(); show("drawing");
+  for (;;) { await new Promise((go) => setTimeout(go, now?.arm || now?.run?.making ? 500 : 1500)); if (!document.hidden) await look(); }
 })();
 </script></body></html>

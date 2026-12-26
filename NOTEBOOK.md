@@ -572,3 +572,14 @@ Only lines that left ink are counted. One drawing each, and the fox was also one
 - One gripper reading of 56 C was a glitch; six more said 45.
 
 *Left:* small stairs on slanted lines, square eyes, 88 pieces for 31 lines.
+
+**26 Dec, 00:55 to 01:20: a Send button, and the voice in the video** (asked for by Felix; `live/server.js`, `live/index.html`, `arm/send.py`, `live/check.js`)
+
+The page can now do the whole thing: say an animal, look at the drawing, press Send. Before, somebody had to start the arm in a terminal. The list of updates is gone from the page.
+- *Send* runs photo pose, a look at the iPad with the table camera, the drawing with the correction, rest pose. It refuses when the drawing on show has changed, the iPad's page is closed, the arm is at work, or the iPad lies more than
+  5 mm beside its calibrated place. A spoken word alone still cannot start a motor, and only a click on the page itself can, not another website.
+- *Stop* (or Esc) lifts the pencil and holds. Nothing moves after that until "To rest pose" is pressed. If the page's server ends, the pencil goes up too; a restarted server finds the drawing under way.
+- *The video:* from the click on "Say an animal" the table camera is filmed and the sentence kept. After the drawing: `clip.mp4`, first the voice over the table as it was at that moment, then the drawing in 20 s. All in `runs/`, on this Mac only.
+- *Found by the pretend run* (25 checks and clicks in a real browser; pretend arm, iPad and microphone): Esc in the first half second after Send was ignored; Send was refused without a hint while the last film was being saved. Both fixed.
+- *`draw.py` ends with 0 after a stop too,* so `send.py` reads what it printed. Going by the number, the arm would have moved on after Stop.
+- Not yet tried with the real arm.

@@ -30,12 +30,12 @@ ASK = re.compile(r"^(?:(?:hey|hi|ok|okay|um|uh|so|now|robot|please|can you|could
 SMALL = ("a", "an", "the", "my", "our", "two", "three", "some")
 
 
-def record(seconds=10.0, quiet=1.2, device=None, level=None, stop=None):
+def record(seconds=10.0, quiet=1.2, device=None, level=None, stop=None, rate=RATE):
     """From now until `quiet` seconds of silence after speech, at most `seconds`, or until stop() says so. level(loudness): called 20 times a second."""
     import sounddevice as sd
     q, block = queue.Queue(), 0.05
     chunks, floor, spoke, last = [], [], False, 0.0
-    with sd.InputStream(RATE, int(RATE * block), device, 1, "float32", callback=lambda d, *_: q.put(d[:, 0].copy())):
+    with sd.InputStream(rate, int(rate * block), device, 1, "float32", callback=lambda d, *_: q.put(d[:, 0].copy())):
         t0 = time.time()
         while time.time() - t0 < seconds:
             c = q.get(timeout=2)
