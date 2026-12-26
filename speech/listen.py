@@ -30,25 +30,33 @@ ASK = re.compile(r"^(?:(?:hey|hi|ok|okay|um|uh|so|now|robot|please|can you|could
 SMALL = ("a", "an", "the", "my", "our", "two", "three", "some")
 
 
+def speech(loud, quiet=24):
+    """From the loudness of every 1/20 s so far -> (was there speech, is it over). The quietest fifth is the room: whoever speaks
+    the moment the microphone opens must not be taken for it (26 Dec: "Tiger" was)."""
+    if len(loud) < 5:
+        return False, False
+    room, loud = 3 * float(np.percentile(loud, 20)), np.array(loud)
+    if loud.max() <= max(room, 0.004):
+        return False, False
+    talk = np.flatnonzero(loud > max(min(room, 0.3 * loud.max()), 0.004))       # without a pause so far the quietest fifth is speech too
+    return True, len(loud) - 1 - talk[-1] >= quiet
+
+
 def record(seconds=10.0, quiet=1.2, device=None, level=None, stop=None, rate=RATE):
     """From now until `quiet` seconds of silence after speech, at most `seconds`, or until stop() says so. level(loudness): called 20 times a second."""
     import sounddevice as sd
     q, block = queue.Queue(), 0.05
-    chunks, floor, spoke, last = [], [], False, 0.0
+    chunks, loud, spoke = [], [], False
     with sd.InputStream(rate, int(rate * block), device, 1, "float32", callback=lambda d, *_: q.put(d[:, 0].copy())):
         t0 = time.time()
         while time.time() - t0 < seconds:
             c = q.get(timeout=2)
             chunks.append(c)
-            loud = float(np.sqrt((c ** 2).mean()))
-            if len(floor) < 5:            # the first quarter second tells how loud the room is
-                floor.append(loud)
-                continue
+            loud.append(float(np.sqrt((c ** 2).mean())))
             if level:
-                level(loud)
-            if loud > max(3 * float(np.median(floor)), 0.004):
-                spoke, last = True, time.time()
-            if (spoke and time.time() - last > quiet) or (stop and stop()):
+                level(loud[-1])
+            spoke, over = speech(loud, round(quiet / block))
+            if over or (stop and stop()):
                 break
     return np.concatenate(chunks), spoke
 

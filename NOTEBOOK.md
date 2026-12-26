@@ -582,4 +582,20 @@ The page can now do the whole thing: say an animal, look at the drawing, press S
 - *The video:* from the click on "Say an animal" the table camera is filmed and the sentence kept. After the drawing: `clip.mp4`, first the voice over the table as it was at that moment, then the drawing in 20 s. All in `runs/`, on this Mac only.
 - *Found by the pretend run* (25 checks and clicks in a real browser; pretend arm, iPad and microphone): Esc in the first half second after Send was ignored; Send was refused without a hint while the last film was being saved. Both fixed.
 - *`draw.py` ends with 0 after a stop too,* so `send.py` reads what it printed. Going by the number, the arm would have moved on after Stop.
-- Not yet tried with the real arm.
+- First used with the real arm at 01:16, see below.
+
+**26 Dec, 01:07 to 01:35: "a tiger" and "a penguin", asked for and sent on the page** (both on the first try, filmed for X)
+
+| Drawing | Lines | Ink off its line | Without the common shift | Worst line | Drawn again by itself |
+|---|---|---|---|---|---|
+| "a tiger" | 30 of 30 | 1.4 mm | 0.95 mm | 4.9 mm | 1 line |
+| "a penguin" | 21 of 21 | 1.8 mm | 0.70 mm | 2.4 mm | 2 lines |
+
+RMS, one drawing each. Neither was used for tuning. The penguin lies 2 mm too far up on the page as a whole. The correction's bend was learned with the iPad 1 cm further to the side, which may be why: not checked.
+Spoken requests drawn so far: four (fox, cat, tiger, penguin) of the five planned.
+
+- *The iPad had been pushed 11 mm.* New calibration: taps within 0.7 mm of a plane, first point again 0.6 mm off. The first attempt met no touch and stopped by itself 12 mm below the expected height: **the pencil was switched off.** Tap it before a session.
+- **"Tiger" was not heard** when said the moment the microphone opened: the first quarter second was taken for the noise of the room. Now the quietest fifth of the recording counts as the room. My first version of that ended
+  2 of 20 sentences too early, found by comparing old and new on every recording. Now 180 sentences in three levels of noise: none missed, none cut short.
+- *A stray line above the tiger's ear:* the pencil dragged about 1 cm on the glass while lifting off. Not fixed yet; the next thing to look at, with the hop at landing.
+- *Films of the screen:* `live/record.swift` records one window and the microphone, nothing else. A window behind others stops being painted, so the page has to stay in front: the tiger's last four lines are missing on the film of the page.

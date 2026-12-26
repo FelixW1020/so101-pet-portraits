@@ -151,7 +151,7 @@ function request() {
 const ask = async (at) => { try { return await (await fetch(pad + at, { signal: AbortSignal.timeout(800) })).json(); } catch { return null; } };
 async function now() {
   const [state, sheet, list, pads] = await Promise.all(["/state", "/sheet", "/sketches", "/pads"].map(ask)), on = list?.find((s) => s.now);
-  const lines = (sheet?.strokes || []).filter((s) => s.points.some((p) => p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1));
+  const lines = (state?.name === "touch points" ? [] : sheet?.strokes || []).filter((s) => s.points.some((p) => p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1));
   const q = request(), go = doing();
   return { request: q && { ...q, dir: undefined }, run: go, arm: !!state?.busy || !!go?.on, ipad: !!pads?.some((p) => p.age_ms < 5000),
     page: lines.length ? { id: on?.id || "page", name: state?.name || on?.name || "", at: on?.started || 0, lines: lines.map((s) => "M" + s.points.map((p) => r(p[0]) + " " + r(p[1])).join("L") + (s.points.length < 2 ? "h.01" : "")) } : null };

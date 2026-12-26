@@ -13,7 +13,7 @@ faster), [full length](docs/video/white_fox_full_length.mp4) (4 min), [the first
 - *Listening works:* Whisper runs on the Mac and understood 20 of 20 spoken requests.
 - *A request becomes a drawing in about a second,* for 119 animals. It is looked up among 28,065 line drawings made for this project, because that beat the model trained to
   draw from scratch ([results](#can-it-draw-what-was-said)).
-- *The arm draws what was said:* "a white fox" and "a cat" on 26 December, on a real iPad. A new correction for the sticking joints brought the ink from 4.9 mm
+- *The arm draws what was said:* "a white fox", "a cat", "a tiger" and "a penguin" on 26 December, on a real iPad, the last two started with Send on the page. A new correction for the sticking joints brought the ink from 4.9 mm
   to 0.8 mm off its lines (RMS, the same fox before and after, one drawing each). Curves still have small steps, and round eyes come out square.
 
 ![the same fox before and after the correction](docs/img/16_fox_before_after.png)
