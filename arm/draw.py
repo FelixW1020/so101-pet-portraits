@@ -472,6 +472,7 @@ def main():
     ap.add_argument("--sheet", type=int, nargs="+", help="only these sheets of a session")
     ap.add_argument("--no-hold", action="store_true", help="brush and iPad: do not correct the height from the encoders while drawing")
     ap.add_argument("--press", type=float, help=f"cm below first touch (default {PRESS}, on the iPad 0.15)")
+    ap.add_argument("--steady", action="store_true", help="iPad: keep the pen on its line although the joints stick (steady.py)")
     ap.add_argument("--no-photo", action="store_true")
     ap.add_argument("--ipad", action="store_true", help="on the iPad: no camera, no sheets to change")
     ap.add_argument("--bar", type=float, default=100.0, help="measured length of the sheet's 100 mm bar")
@@ -481,6 +482,11 @@ def main():
     s, (ctrls, labels, info) = Setup.load(), load(a.strokes)
     if a.ipad != (s.surface > 0):
         sys.exit("setup.json says the page lies " + ("on the iPad: add --ipad." if s.surface else "on the table: `page.py --ipad --pen CM --save` for the iPad."))
+    if a.steady and not (a.ipad and a.mode != "air"):
+        sys.exit("--steady is for drawing on the iPad.")
+    if a.press is None and a.steady:
+        import steady
+        a.press = round(float(steady.numbers()[-1]), 3)
     if a.press is None:
         import ipad
         a.press = ipad.PRESS if a.ipad else PRESS
@@ -495,10 +501,18 @@ def main():
         sys.exit(f"`{a.mode}` moves the arm. It needs --i-may-move-the-arm, and Felix's go-ahead. Nothing was sent.")
     trajs, kept, names = [], [], []
     for i, c in enumerate(ctrls):
-        try:
-            trajs.append(plan(c, s, "paper" if a.mode == "preview" else a.mode, speed=labels[i].get("speed_mm_s", a.speed), press=a.press)); kept.append(c); names.append(labels[i])
-        except Refused as e:
-            print(f"stroke {i}: refused, {e}")
+        v = labels[i].get("speed_mm_s", a.speed)
+        while True:
+            try:
+                trajs.append(plan(c, s, "paper" if a.mode == "preview" else a.mode, speed=v, press=a.press)); kept.append(c); names.append(labels[i])
+            except Refused as e:
+                if "too fast" in str(e) and v > 12:            # sideways lines near the arm: slower, rather than left out
+                    v = max(12, v * 0.85); continue
+                print(f"stroke {i}: refused, {e}")
+            else:
+                if v < labels[i].get("speed_mm_s", a.speed):
+                    print(f"stroke {i}: at {v:.0f} mm/s, faster is too much for the joints")
+            break
     if not trajs:
         sys.exit("Nothing left to draw.")
     st = [t.stats for t in trajs]

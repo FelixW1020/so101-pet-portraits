@@ -3,16 +3,20 @@
 Work in progress. The goal: **say an animal out loud, and a low-cost SO-101 robot arm draws it**, without anyone recording drawing
 demonstrations. (Until 24 December the plan was to start from a photo.)
 
-**Status, 25 December 2026.**
+**Status, 26 December 2026.**
 - *Listening works:* Whisper runs on the Mac and understood 20 of 20 spoken requests.
 - *A request becomes a drawing in about a second,* for 119 animals. It is looked up among 28,065 line drawings made for this project, because that beat the model trained to
   draw from scratch ([results](#can-it-draw-what-was-said)).
-- *The arm draws, but boxily:* three dogs on a real iPad, the last in 3 min 21 s, 1.4 to 2.3 mm off the wanted lines (median) and 6 to 7 mm at worst. Those
-  strokes came from an existing sketch. The arm has not drawn a spoken request yet.
+- *The arm draws what was said:* "a white fox" and "a cat" on 26 December, on a real iPad. A new correction for the sticking joints brought the ink from 4.9 mm
+  to 0.8 mm off its lines (RMS, the same fox before and after, one drawing each). Curves still have small steps, and round eyes come out square.
+
+![the same fox before and after the correction](docs/img/16_fox_before_after.png)
+
+Blue is what was asked for, red is what the iPad received. How it works: [arm/steady.py](arm/steady.py), with a [model of the joints](arm/joints_model.py) fitted to the arm's own drawings.
 
 <img src="docs/img/11_first_dog_photo.jpg" width="640" alt="the SO-101 arm holding an Apple Pencil above an iPad that shows its boxy line drawing of a standing dog">
 
-The arm and its first dog. Many curves became straight lines, mostly because the motor in the arm's base sticks
+The arm and its first dog, two days earlier. Many curves became straight lines, because the arm's joints stick
 ([the drawing alone](docs/img/10_first_dog.png)). Before it came the circles:
 
 ![three attempts at a circle: two stopped early, the third finished](docs/img/09_first_circles.png)

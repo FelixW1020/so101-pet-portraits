@@ -6,6 +6,8 @@ Ctrl+C at any time: the pen lifts 2 cm and the arm holds. Last resort and the wa
 **What worked on 24 Dec** (differs from the table below): pencil at 50 deg (`tilt` in setup.json), middle of the page about 29 cm out, `stiff.py 32 GO` in the photo pose before
 step 6, and in steps 8 and 9 `--press 0.45 --no-hold --speed 36`. At the end `stiff.py 16 GO`. Watch the elbow: 57 C after an hour, it stops at 62.
 
+**Better since 26 Dec:** pencil at 61 deg with the page's middle 26.5 cm out, and `draw.py paper FILE --ipad --steady --no-hold --speed 36`. After a new grip: draw once, then `steady.py learn out/RUN`.
+
 **Before**
 - Open the page in Safari and leave its bars showing. There is no full screen: Safari would leave it at a quick stroke of the arm.
 - iPad flat on the table, long side across the arm's front, the edge marked with triangles nearest the arm. The middle of the screen 26.5 cm in front of the arm's turning axis. Something non-slip under it.

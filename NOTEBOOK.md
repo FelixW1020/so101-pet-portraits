@@ -540,3 +540,34 @@ Only the leopard is missing.
 - *Only 4 of 6 tags readable:* Safari's bar covers part of the upper two. Four are now enough for the rough look.
 - *Five touches at stiffness 32, no false stops:* on a plane within 0.8 mm, 1.1 mm left over the page after correction; back at the first point 0.6 mm beside the first tap and 0.3 mm in height. The iPad did not slide.
 - `byhand.py` now waits for a push on the arm before the motors go loose, so that it cannot drop when nobody holds it. (Not used: Felix preferred the touches.)
+
+**26 Dec, 00:05 to 00:41: the first spoken requests on the iPad, and a correction for the sticking joints** (`arm/steady.py`, `arm/joints_model.py`)
+
+![the first fox and the last one](docs/img/16_fox_before_after.png)
+
+Blue is what was asked for, red what the iPad received. Each line is measured against its own line, as RMS (stricter than the medians of 24 Dec, which took the nearest line).
+
+| Drawing | Correction | Lines drawn | Ink off its line | Worst line |
+|---|---|---|---|---|
+| "a white fox" | none | 27 of 31 | 4.9 mm | 7.0 mm |
+| the same, trial 1 | first version | 31 of 31 | 2.4 mm | 5.3 mm |
+| "a cat" | second version | 17 of 20 | 1.1 mm | 1.9 mm |
+| the fox, trial 2 | third version | 31 of 31 | **0.8 mm** | 1.2 mm |
+
+Only lines that left ink are counted. One drawing each, and the fox was also one of the two drawings the correction was tuned on. The cat was not.
+
+*Where the 4.9 mm came from.* 5.2 mm was one shift: pressing pushes the tip outwards (3.6 mm at 4.5 mm of press, 5.2 at 6). Only 1.4 mm was shape. Since 24 Dec I had blamed the base motor for nearly all of it.
+- *The encoders see the stairs:* within a line they agree with the ink to 0.3 to 0.5 mm. They do not see pencil and jaws give: 8 to 12 mm outwards per cm they see the tip below the glass.
+- *A model of the joints* (stick, rub, lag, load, a springy glass; 16 numbers, fitted in 25 s on the Mac) predicts lines it was not fitted to within 0.7 mm, where the goals are 7 mm off. No GPU needed.
+- *The correction:* goals run ahead of the lag, are pushed past the friction, drawn back as they press, and corrected from the encoders 50 times a second. Tuned in the model with friction, load and delay varied.
+
+*What went wrong on the way:*
+- **Four lines of the first fox were never drawn,** refused as too fast for the joints. I had checked them at the slower default speed and reported nothing wrong. Such lines are now drawn slower.
+- Trial 1 let the correction move a joint by 3 deg at most. The ears needed more, and those lines were the bad ones (2 to 5 mm). Now 5.5.
+- Its outward part reacted too hard and drew saw teeth, which the model did not show. Now half as strong.
+- Several degrees of correction lifted the goal by 2 mm near the arm (part of the cat's ear is missing). The goal is now put back to its planned depth.
+- **The pencil hops as it lands,** and sometimes the iPad feels nothing afterwards: three lines of the cat left no ink. A line with less than half its ink is now drawn again, twice at most. That saved 3 of 31 lines of the last fox. A softer landing would be the real cure: not tried.
+- The iPad reloaded its page by itself at 00:25, and the arm rightly refused to start. The iPad had moved by 1 mm.
+- One gripper reading of 56 C was a glitch; six more said 45.
+
+*Left:* small stairs on slanted lines, square eyes, 88 pieces for 31 lines.

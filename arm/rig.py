@@ -85,6 +85,7 @@ JUMP = 17               # motor units (1.5 deg) a joint may move between two rea
 HIGH = {"down": 0.8, "draw": 1.2}      # cm the encoders may see the tip above its plan. A loose elbow alone gives 0.8 in a line
 LATE = 0.04             # s the loop may fall behind and still catch up; more than that shifts the rest of the path
 NO_LIFT = ("grip", "release", "park")      # a stop here only holds: hands at the jaws, or the arm folded
+AGAIN = 2               # times a line is drawn again if the iPad shows less than half of it
 TRAIL = 4               # ticks (80 ms) by which the arm trails its goals
 SPARE = 2.5             # s added to the longest way between two strokes, for the photo
 SCRAP_GAP = 30.0        # s from the last priming stroke to the first stroke of a sheet, if the person is quick
@@ -155,6 +156,7 @@ class Rig:
         self.pen = True         # is a marker in the jaws?
         self.rows = []          # one per reading: seconds, phase, planned, sent and measured joint angles, loads
         self.hold = True        # steer brush strokes, and strokes on glass, by the encoders
+        self.steady = None      # steady.py's numbers: lines on the iPad are then steered by it instead
         self.lifted = None      # clock time at which the last stroke left the paper
         self.worst_late = 0.0   # s by which the 50-a-second loop fell behind, at worst
 
@@ -229,7 +231,10 @@ class Rig:
         t0, base, hits, low, high, last, seen = self.clock.perf_counter(), None, 0, 0, 0, None, None
         self.first = {}         # clock time at which each phase really began
         steer = tr is not None and tr.aim is not None and self.hold and bool(self.s.paper_measured)
-        add, fade = np.zeros(4), 1.0
+        add, fade, guide = np.zeros(4), 1.0, None
+        if self.steady is not None and tr is not None and tr.mode == "paper" and tr.pressure is None and self.s.paper_measured:
+            from steady import Steer
+            guide, steer = Steer(tr, self.s, self.steady, self.height), False
 
         def pace(k):
             """After a long pause go on from here at the planned speed."""
@@ -242,10 +247,12 @@ class Rig:
             if steer and add.any() and phase[k] != "in":
                 fade = max(0.0, fade - 1 / draw.RATE) if phase[k] == "out" else 1.0       # let go of it over 1 s
                 g = self.nudged(tr.deg[k], add * fade)
+            if guide:
+                g = guide.goal(k, self.now5() if phase[k] not in ("in", "out") else None)
             self.first.setdefault(str(phase[k]), self.clock.perf_counter())
             self.send(g, floor)
             fine = tr is not None and phase[k] not in ("in", "out")
-            if k % 2 == 0 if fine or until else k % 5 == 4:
+            if (k % 2 == 0 or guide) if fine or until else k % 5 == 4:
                 now = self.now5()
                 if seen is not None and np.abs((now - seen[0]) - (g - seen[1]))[:4].max() > JUMP:
                     now = self.now5(suspicious=True)
@@ -678,7 +685,13 @@ def session(rig, trajs, ctrls, metas, info, book, cam=None, ask=input, say=print
                 rig.clock.sleep(0.5); page, note = cam.page(book.out / f"sheet{sheet}_blank.png"); say("blank page:", note)
         rig.arm.check_heat()
         name = f"{i + 1:02d}_{meta.get('label', 'stroke')}.png"
+        had = len(cam.strokes()) if screen and paper else 0
         got, since = rig.stroke(tr, (lambda: cam.page(book.out / name)) if cam else None, gap=(first if new else gap))
+        for _ in range(AGAIN if screen and paper else 0):              # the pencil hops as it lands, and sometimes the iPad feels nothing after that
+            ink = sum(float(np.linalg.norm(np.diff(k[:, :2], axis=0), axis=1).sum()) for k in cam.strokes()[had:])
+            if ink > 0.5 * float(np.linalg.norm(np.diff(draw.bezier(np.asarray(c)[:, :2], 100), axis=0), axis=1).sum()):
+                break
+            say(f"stroke {i + 1}/{len(trajs)}: hardly any ink on the iPad, once more"); got, _ = rig.stroke(tr, lambda: cam.page(book.out / name))
         after, note = got or (None, "")
         hot = rig.arm.temps()
         book.add(meta, c, tr, rig, since, page, after, name if cam else None, max(hot.values()))
@@ -715,7 +728,10 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
         cam = Camera(scale=a.bar / 100)
     _, rig = connect(s)
     rig.hold = not a.no_hold
-    book = Book(out, s, dict(info, mode=a.mode, hold=rig.hold))
+    if getattr(a, "steady", False):
+        import steady
+        rig.steady = steady.numbers()
+    book = Book(out, s, dict(info, mode=a.mode, hold=rig.hold, steady=None if rig.steady is None else rig.steady.tolist()))
     try:
         guarded(rig, lambda: session(rig, trajs, ctrls, metas, info, book, cam))
     finally:

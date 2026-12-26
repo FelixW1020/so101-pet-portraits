@@ -36,7 +36,7 @@ from pick import Picker
 HERE = Path(__file__).resolve().parent
 ROOT, SAID = HERE.parent, HERE.parent / "runs/speech/said"
 MODEL = HERE / "artist.pt"
-PRESS, SPEED = "0.6", "36"     # cm below first touch and mm/s: the settings of the third dog, 24 Dec
+SPEED = "36"                   # mm/s. How deep it presses comes with --steady (arm/steady.json)
 YES, NO, STOP = ({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "good", "perfect", "draw it", "y"},
                  {"no", "nope", "another", "again", "another one", "next", "n", "try again"}, {"stop", "quit", "cancel", "never mind", "q", "back"})
 
@@ -104,7 +104,7 @@ def move(ctrl, folder):
     if r.returncode or re.search(r"stopped|error|refused", said, re.I):
         print("   The arm did not reach its photo pose, so nothing is drawn:\n" + said[-600:])
         return False
-    p = subprocess.Popen([env, "-u", "draw.py", "paper", str(file), "--ipad", "--press", PRESS, "--no-hold", "--speed", SPEED, ok],
+    p = subprocess.Popen([env, "-u", "draw.py", "paper", str(file), "--ipad", "--steady", "--no-hold", "--speed", SPEED, ok],
                          cwd=arm, stdin=subprocess.PIPE, text=True)
     try:
         p.communicate("\n" * 40)
