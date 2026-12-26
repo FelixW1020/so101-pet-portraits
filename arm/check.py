@@ -356,7 +356,7 @@ def rig_check():
     import copy as _c
     r2, b2 = fresh(); why = R.guarded(r2, lambda: R.fold(r2), lift=False); ok("no folding from elsewhere", why == "stopped", "")
     jaws = r.arm.goal["gripper"]; off = []; b.disable_torque = lambda *x, **k: off.append(1); n = len(r.rows); R.fold(r); tip = geom.pen_tip(np.array([x[3] for x in r.rows[n:]]), r.s.pen)[0]
-    ok("folding, then the motors off", off == [1] and r.arm.goal["gripper"] == jaws and tip[:, 2].min() > 35, f"tip never under {tip[:, 2].min():.0f} cm, {-tip[:, 0].min():.0f} cm behind the base; jaws untouched")
+    ok("folding, then the motors off", off == [1] and r.arm.goal["gripper"] == jaws and tip[:, 2].min() > 35 and tip[:, 0].min() > -5 and geom.unraw(r.goal5())[2] > 88, f"tip never under {tip[:, 2].min():.0f} cm, at most {-tip[:, 0].min():.0f} cm behind the base, elbow {geom.unraw(r.goal5())[2]:.0f} deg; jaws untouched")
     r, b = fresh(); r.goto(np.array(R.UPRIGHT), "upright"); r.goto(draw.photo_pose(r.s), "back")
     for name in ("P1", "P2"):
         R.point(r, name)

@@ -9,7 +9,7 @@
     $PY rig.py release ...                      # open the jaws (hold the marker)
     $PY rig.py park    ...                      # fold up and switch the motors off (marker out first)
     $PY rig.py upright ...                      # marker stays in: stand up, its tip high above the arm's own base, and hold
-    $PY rig.py fold    ...                      # marker stays in: from `upright` fold back and switch the motors off. The tip ends 13 cm BEHIND the base, 39 cm up
+    $PY rig.py fold    ...                      # marker stays in: from `upright` fold back and switch the motors off. The tip ends about 40 cm up, above the base
 
 draw.py's `air` and `paper` call run() below. The motor driver, the unfolding and the grip are the
 Geometry Dash project's arm.py (tested on this arm), imported and not changed.
@@ -813,12 +813,12 @@ def main():
 
 
 def fold(rig):
-    """From `upright` back onto the arm's own stops, jaws untouched, then the motors off. Only from there: the way was worked out from there."""
+    """From `upright` (or half folded) back onto the arm's own stops, jaws untouched, then the motors off. The elbow goes as far as it may: at the 75 deg
+    of configs/rest_pose.json the forearm stayed hanging in the air with the motors off, and the marker pointed further back."""
     a = geom.unraw(rig.goal5())
-    if np.abs(a - UPRIGHT)[:4].max() > 3:
+    if abs(a[0]) > 3 or a[1] > -93 or a[2] < 69 or a[3] > -67:
         raise Stop("`upright` first")
-    rest = json.loads((Path.home() / "so101/configs/rest_pose.json").read_text())
-    end = np.r_[geom.unraw([rest[j] for j in ARM])[:4], a[4]]
+    end = np.r_[0.0, geom.LIM[1, 0], geom.LIM[2, 1], geom.LIM[3, 0], a[4]]
     path = draw.travel(a, end, limit=20.0)
     rig.follow(geom.raw(path), ["fold"] * len(path), 10.0, watch=False)
     if not rig.arrived():

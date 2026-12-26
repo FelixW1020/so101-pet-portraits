@@ -606,6 +606,7 @@ Spoken requests drawn so far: four (fox, cat, tiger, penguin) of the five planne
   picture; the sentence 15 % faster), the loudness of the voice, and the start of the page, where an older drawing or the calibration's dots were painted over in grey. The first second is a still of the finished drawing. In the tiger's
   video the page stands still at line 26 of 30 for the last two seconds.
 - *Folding with the pencil in* (`rig.py upright`, then `rig.py fold`): the old `park` wanted the pencil out, which means taking the tape off, and it moves the jaws. `upright` only lifts the tip, to 45 cm above the arm's own base.
-  `fold` goes back onto the arm's own stops and switches the motors off, jaws untouched. The pencil then ends behind the base (worked out: 9 to 13 cm, about 40 cm up), so it needs free space there. Used once on the real arm, without trouble. After it the jaws
-  read 1372 instead of 1331, a little looser: calibrate again before the next drawing.
+  `fold` goes back onto the arm's own stops and switches the motors off, jaws untouched. The first version stopped the elbow at the 75 deg of `configs/rest_pose.json`, and the forearm stayed hanging in the air with the motors off (seen by
+  Felix), with the pencil 8 cm behind the base. Now the elbow goes to 90 deg: the forearm lies lower and the pencil stands above the base (all worked out from the joint angles, about 40 cm up). Both used once on the real arm. The jaws read 1374
+  afterwards instead of 1331, a little looser: calibrate again before the next drawing.
 - *My mistake:* the change of 01:39 went to GitHub while the page's own check was failing. The check had been given a film from before the iPad was moved. With a film of the same night all 25 checks pass, without any change to the code.
