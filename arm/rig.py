@@ -690,11 +690,14 @@ def session(rig, trajs, ctrls, metas, info, book, cam=None, ask=input, say=print
         name = f"{i + 1:02d}_{meta.get('label', 'stroke')}.png"
         had = len(cam.strokes()) if screen and paper else 0
         got, since = rig.stroke(tr, (lambda: cam.page(book.out / name)) if cam else None, gap=(first if new else gap))
+        want, long, ink = draw.bezier(np.asarray(c)[:, :2], 200), lambda p: float(np.linalg.norm(np.diff(p[:, :2], axis=0), axis=1).sum()), 1.0
         for _ in range(AGAIN if screen and paper else 0):              # the pencil hops as it lands, and sometimes the iPad feels nothing after that
-            ink = sum(float(np.linalg.norm(np.diff(k[:, :2], axis=0), axis=1).sum()) for k in cam.strokes()[had:])
-            if ink > 0.5 * float(np.linalg.norm(np.diff(draw.bezier(np.asarray(c)[:, :2], 100), axis=0), axis=1).sum()):
+            ink = sum(map(long, cam.strokes()[had:]))
+            if ink > 0.5 * long(want):
                 break
-            say(f"stroke {i + 1}/{len(trajs)}: hardly any ink on the iPad, once more"); got, _ = rig.stroke(tr, lambda: cam.page(book.out / name))
+            say(f"stroke {i + 1}/{len(trajs)}: hardly any ink on the iPad, once more"); got, _ = rig.stroke(tr, lambda: cam.page(book.out / name)); ink = sum(map(long, cam.strokes()[had:]))
+        if not i and ink < 0.1 * long(want):
+            raise Stop("the iPad does not feel the pencil: has it gone to sleep? Tap it on the glass, or switch it on")
         after, note = got or (None, "")
         hot = rig.arm.temps()
         book.add(meta, c, tr, rig, since, page, after, name if cam else None, max(hot.values()))

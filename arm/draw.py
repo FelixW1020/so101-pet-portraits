@@ -56,6 +56,8 @@ ELBOW_SIDE = 4.0        # brush, deg: the elbow comes down this far to its place
 TILT_DRIFT = 8.0        # brush, deg: refuse strokes along which the pen's angle would change more than this each way
 HANG, T_HANG, T_LAST = 0.2, 0.6, 0.4   # brush: stop this high (cm) for so long (s), while rig.py steers the height right, then touch
 T_ACROSS, T_DOWN, T_SETTLE, T_END, T_UP = 0.6, 0.9, 0.16, 0.10, 0.75
+LAND_CM_S, LAND_ZONE, LAND_ACC = 1.3, 0.3, 16.0      # iPad: speed at which the pencil meets the glass, how far (cm) above and below that holds, cm/s2
+SKIM, T_IN, T_OUT, RAMP_CM_S = 0.15, 0.45, 0.3, 1.5      # iPad: least press (cm) at which a line begins and ends; the rest is added and taken away on the way, in so many s and no faster than this
 DRAW_DEG_S = 25.0       # joint speed limits; the arm has done 25 (arm.py's mean) and 53 (park's peak) before
 UPDOWN_DEG_S = 35.0
 TRAVEL_DEG_S = 45.0
@@ -198,6 +200,16 @@ def ease(n):
     return u ** 3 * (10 - 15 * u + 6 * u * u)
 
 
+def landing(up, dn):
+    """Heights over the glass, cm, from `up` to `dn`: slow while the pencil meets it. At 4 cm/s it bounced, and in 9 of 32
+    tries the iPad then felt nothing for the rest of the line (26 Dec)."""
+    h, v = [up], 0.0
+    while h[-1] > dn + 0.002:
+        x = h[-1]; most = LAND_CM_S if -LAND_ZONE < x <= LAND_ZONE else np.sqrt(LAND_CM_S ** 2 + 2 * LAND_ACC * (x - LAND_ZONE)) if x > 0 else 2.5
+        v = min(v + LAND_ACC / RATE, most, np.sqrt(2 * LAND_ACC * (x - dn)) + 0.05); h.append(max(dn, x - v / RATE))
+    return np.array(h)
+
+
 def travel(a, b, limit=TRAVEL_DEG_S, min_time=0.5):
     """Eased joint move, no joint faster than `limit`."""
     n = int(np.ceil(max(min_time, 1.875 * np.abs(b - a).max() / limit) * RATE))
@@ -306,11 +318,18 @@ def plan(ctrl, s: Setup | None = None, mode="paper", start=None, end=None, speed
         near = dn + HANG
         add("down", pts[0], np.r_[up + (near - up) * ease(slow(0, 1, T_DOWN))[1:], [near] * int(T_HANG * RATE), near - HANG * ease(int(T_LAST * RATE))[1:]])
     else:
-        add("down", pts[0], np.r_[up + (dn - up) * ease(slow(0, 1, T_DOWN))[1:], [dn] * int(T_SETTLE * RATE)])
+        glass = s.surface > 0 and mode == "paper" and press > SKIM
+        n = len(pts) - 1; a, b = (max(1, min(int(t * RATE), int(n * .45))) for t in (T_IN, T_OUT)); on, off = (max(SKIM, press - RAMP_CM_S * k / RATE / 1.875) for k in (a, b))
+        way = landing(up, -on) if glass else np.r_[up + (dn - up) * ease(slow(0, 1, T_DOWN)), [dn] * int(T_SETTLE * RATE)]
+        add("down", pts[0], way[1:])
     n_end = int(T_END * RATE)
-    add("draw", np.concatenate([pts[1:], np.repeat(pts[-1:], n_end, 0)]),
-        base - np.r_[depth[1:], np.zeros(n_end)] / 10 if brush else np.full(len(pts) - 1 + n_end, dn))
-    add("up", pts[-1], dn + (up - dn) * ease(slow(2, 3, T_UP))[1:])
+    if not brush and glass:                               # press in and let go while the line is already moving: standing still leaves a hook
+        deep = np.full(n, press); deep[:a] = on + (press - on) * ease(a)[1:]; deep[n - b:] = press - (press - off) * ease(b)[1:]; add("draw", pts[1:], -deep)
+        add("up", pts[-1], -off + (up + off) * ease(slow(2, 3, T_UP))[1:])
+    else:
+        add("draw", np.concatenate([pts[1:], np.repeat(pts[-1:], n_end, 0)]),
+            base - np.r_[depth[1:], np.zeros(n_end)] / 10 if brush else np.full(len(pts) - 1 + n_end, dn))
+        add("up", pts[-1], dn + (up - dn) * ease(slow(2, 3, T_UP))[1:])
     want = np.concatenate(rows)
     if brush:
         elbow = np.full(len(want), still)

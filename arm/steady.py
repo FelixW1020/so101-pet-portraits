@@ -36,7 +36,7 @@ LOW = np.array([0,     0,    0,   0,    0, 0, 0, 0,                      .3,    
 HIGH = np.array([1.2,  15,   1.2, 15,   .8, .8, 1.5, .8,                 6,          .16,   1.6,         .7])
 OFF = np.array([0,     0,    0,   0,    0, 0, 0, 0,                      1.0,        0,     0,           .6])       # what the arm did until 26 Dec
 MOST_CM, MOST_DEG = 1.5, 5.5     # the most the pull may add up to sideways, and the most any joint's goal may be moved
-DEEPEST = 0.75                   # cm under first touch: no goal deeper than this (0.4 mm of rounding aside). Felix allowed 0.8
+DEEPEST = 0.75                   # cm under first touch: no goal deeper than this (0.4 mm of rounding aside). Felix allowed 0.8; 8.5 mm was tried on 26 Dec and left streaks
 
 
 def nudge(rest, off, speed, depth, M, out, n):
@@ -62,7 +62,7 @@ class Guide:
     def __init__(self, tr, s: Setup):
         self.tr, self.s = tr, s; n = len(tr.deg); on = ~np.isnan(tr.want[:, 0])
         self.on = on; xy, h = np.nan_to_num(tr.want[:, :2], nan=.5), np.where(on, tr.want[:, 2], 1.0)
-        self.h = h; self.depth = np.maximum(0, -h)
+        self.h = h; self.depth = np.maximum(0, -h); self.lift = tr.phase == "up"
         self.speed = np.gradient(tr.deg[:, :4], 1 / RATE, axis=0)
         want = s.aim(xy, np.maximum(0, h))                                       # where the encoders should see the tip
         place, self.give = self.bend(s, xy); want[:, :2] -= place
@@ -87,7 +87,7 @@ class Steer:
 
     def __init__(self, tr, s, n, height):
         self.g, self.s, self.n, self.height = Guide(tr, s), s, n, height; self.tr, self.lead = tr, int(round(n[9] * RATE))
-        self.rest, self.add, self.last, self.fade = np.zeros(2), np.zeros(4), int(np.flatnonzero(self.g.on)[-1]), 1.0
+        self.rest, self.add, self.last, self.fade, self.off = np.zeros(2), np.zeros(4), int(np.flatnonzero(self.g.on)[-1]), 1.0, np.zeros(2)
 
     def goal(self, k, now):
         """k: which goal; now: the joints as just read, motor units (None while travelling) -> motor units"""
@@ -98,7 +98,10 @@ class Steer:
         i = min(k + self.lead, self.last); on = g.h[i] < 0
         tip = geom.pen_tip(geom.unraw(now)[None], self.s.pen)[0][0]
         off = (g.want[k] - tip[:2] - max(0.0, g.glass[k] - tip[2]) * g.give) * (g.h[k] < .8)
-        self.rest, add = nudge(self.rest, off, g.speed[i] * on, g.depth[i], g.M[k], g.out[k], n)
+        if g.lift[k]:                                         # leaving the glass: what was corrected so far is held, or the pencil springs away and leaves a streak
+            _, add = nudge(self.rest, self.off, g.speed[i] * on, g.depth[i], g.M[k], g.out[k], n)
+        else:
+            self.off = off; self.rest, add = nudge(self.rest, off, g.speed[i] * on, g.depth[i], g.M[k], g.out[k], n)
         self.add = not_deeper(np.array(g.h[i]), add, g.J[k, 2])
         return self.units(self.tr.deg[i], self.level(self.tr.deg[i], self.add, g.h[i], g.H[k]))
 
@@ -122,11 +125,11 @@ class Steer:
 
 def pretend(guides, plants, n, rng, noise=True):
     """The strokes through the model of the joints. guides: (B); plants (B, 16); n (K, 12) -> tip off its reference (K, B, T, 3) cm, on (B, T)"""
-    K, B = len(n), len(guides); T = max(int(g.on.sum()) for g in guides); F = []
+    K, B = len(n), len(guides); held = 0.0; T = max(int(g.on.sum()) for g in guides); F = []
     for g in guides:
         i = np.flatnonzero(g.on); i = np.r_[i, np.repeat(i[-1], T - len(i))]
-        F.append((g.tr.deg[i, :4], g.ref[i, :4], g.J[i], g.M[i], g.out[i], g.speed[i] * (np.r_[True, np.diff(i) > 0])[:, None], g.h[i], np.hypot(*g.want[i].T) - 27, g.want[i], np.broadcast_to(g.give, (T, 2))))
-    deg, ref, J, M, out, speed, h, reach, want, give = (np.stack(x) for x in zip(*F)); live = np.arange(T)[None] < np.array([g.on.sum() for g in guides])[:, None]
+        F.append((g.tr.deg[i, :4], g.ref[i, :4], g.J[i], g.M[i], g.out[i], g.speed[i] * (np.r_[True, np.diff(i) > 0])[:, None], g.h[i], np.hypot(*g.want[i].T) - 27, g.want[i], np.broadcast_to(g.give, (T, 2)), g.lift[i]))
+    deg, ref, J, M, out, speed, h, reach, want, give, lift = (np.stack(x) for x in zip(*F)); live = np.arange(T)[None] < np.array([g.on.sum() for g in guides])[:, None]
     P = plants[None]; p10 = n[:, None]; lead = np.round(n[:, 9] * RATE).astype(int); sub = int(round(1 / RATE / jm.DT))
     q = deg[None, :, 0] + np.concatenate([np.zeros((B, 1)), plants[:, :3]], 1)[None] + rng.normal(0, .25, (1, B, 4)); q = np.broadcast_to(q, (K, B, 4)).copy()
     moving = np.zeros(q.shape, bool); rest = np.zeros((K, B, 2)); tip = np.empty((K, B, T, 3), np.float32); past = [deg[None, :, 0] + 0 * q] * 6; kk = np.arange(K)
@@ -140,8 +143,9 @@ def pretend(guides, plants, n, rng, noise=True):
         i = np.minimum(t + lead, T - 1); below = np.maximum(0, -h[:, i].T) / .6
         g0 = deg[:, i].transpose(1, 0, 2) - below[..., None] * dpress[..., None] * J[:, i, 2].transpose(1, 0, 2) / (J[:, i, 2].transpose(1, 0, 2) ** 2).sum(-1, keepdims=True)
         depth = below * n[:, 11][:, None]; near = h[None, :, t] < .8
-        r2, add = nudge(rest, off * near[..., None], speed[:, i].transpose(1, 0, 2) * (h[:, i].T < 0)[..., None], depth, M[None, :, t], out[None, :, t], p10)
-        rest = r2; add = not_deeper(np.where(h[:, i].T < 0, -depth, h[:, i].T), add, Jt[:, :, 2])
+        off = np.where(lift[None, :, t, None], held, off * near[..., None]); held = off
+        r2, add = nudge(rest, off, speed[:, i].transpose(1, 0, 2) * (h[:, i].T < 0)[..., None], depth, M[None, :, t], out[None, :, t], p10)
+        rest = np.where(lift[None, :, t, None], rest, r2); add = not_deeper(np.where(h[:, i].T < 0, -depth, h[:, i].T), add, Jt[:, :, 2])
         goal = np.round((g0 + add) / .0879) * .0879; past = past[1:] + [goal]
         for u in range(sub):
             back = np.ceil((late - u) / sub).clip(0, 5).astype(int); G = goal if not back.any() else np.stack([past[5 - b][:, j] for j, b in enumerate(back)], 1)

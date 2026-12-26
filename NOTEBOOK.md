@@ -610,3 +610,32 @@ Spoken requests drawn so far: four (fox, cat, tiger, penguin) of the five planne
   Felix), with the pencil 8 cm behind the base. Now the elbow goes to 90 deg: the forearm lies lower and the pencil stands above the base (all worked out from the joint angles, about 40 cm up). Both used once on the real arm. The jaws read 1374
   afterwards instead of 1331, a little looser: calibrate again before the next drawing.
 - *My mistake:* the change of 01:39 went to GitHub while the page's own check was failing. The check had been given a film from before the iPad was moved. With a film of the same night all 25 checks pass, without any change to the code.
+
+**26 Dec, 12:10 to 14:00: two dogs, half a platypus, and where the bumps come from** (`arm/draw.py`, `arm/steady.py`, `arm/bumps.py`, `arm/trial.py`)
+
+![the first dog of the day: every piece of ink in its own colour, green where it starts, red where it ends](docs/img/19_dog_faults.png)
+
+Felix found the dog too bumpy and asked for a redo. All numbers are from the raw ink, one drawing each. "Extra ink" is how much longer the ink is than the line asked for: hooks and stairs. A miss is a try after which the iPad had hardly any ink.
+
+| Drawing | Press | Landing | Misses | Bumps | Extra ink a line | Streaks |
+|---|---|---|---|---|---|---|
+| "a dog", first | 7 mm | about 4 cm/s | 3 of 27 tries | 0.32 mm | 12.9 mm | one of 15 mm |
+| "a dog", second | 7 mm | about 4 cm/s | 9 of 32 tries, one line missing | 0.32 mm | 11.2 mm | none |
+| "a platypus", stopped by Felix after 12 of 23 lines | 8.5 mm | 1.3 cm/s | 0 of 15 tries | 0.40 mm | 30.0 mm | 5 of 15 tries |
+
+*Three faults, seen by laying the ink's clock over the arm's:*
+- *Ticks and hooks:* the pencil hit the glass 0.55 s before the line, bounced, then wrote while it was pressed in, standing still. After some bounces the iPad felt nothing for the whole line, although the joints saw the pencil 2 mm under the glass.
+- *Streaks:* while the pencil lifted off, the correction went on correcting and flung it 6 to 15 mm away.
+- *Stairs:* the joints stick and let go. The goals themselves are nearly smooth.
+
+*Tried and taken out again:*
+- **Smoothing the ink on the iPad** after each line, and cutting off its landing and lift-off. It looked much better and hid what the arm really does. Felix: "make it more accurate to what it actually drew". The page shows the raw ink, as before.
+- **8.5 mm of press.** Felix asked for more force because lines went missing. The missing came from the bounce, not from too little force: more force brought streaks and more bumps. Back to 6.5 mm.
+- *A small circle added to the goals,* 12.5 times a second, to keep the joints from sticking: in the model it added bumps at every size (0.3 to 1 mm). Never sent to the arm.
+- *Stiffer motors than the factory's:* the model cannot answer that, since it does not calibrate again. Not tried.
+- *The model of the joints gets the place of the ink right but not the bumps:* it says the correction takes bumps away, and the fox drawn with and without it does not show that. Bumps have to be judged on the real arm.
+
+*New, in the model and on the pretend arm only so far:* the pencil meets the glass at 1.3 cm/s, presses in and lets go while the line is already moving, and the correction is held still during lift-off. In the model, ink left while landing falls from 1.9 to 0.7 mm a line.
+`trial.py` draws the same six lines with five settings, the first one twice, and measures them.
+
+*My mistakes:* I ended the recording of the platypus in the middle of the drawing because I took the arm to be idle without checking. And the pencil fell asleep once in a break of 15 minutes, which cost two calibrations: tap it first.
