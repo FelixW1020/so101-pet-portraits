@@ -668,3 +668,15 @@ New calibration first: five taps within 0.1 mm of a plane, the first point again
 - **Not smoother.** On the six lines of the trial the bumps had looked a quarter smaller than in the morning. On the whole dog that is gone: 6 lines are better than in both earlier dogs, 6 are worse. Six lines were too few to promise anything.
 - *What is left to try:* many of the ticks sit where one line ends and the next begins. Drawing lines whose ends meet in one go, without lifting, would take most of those landings away.
 - *My mistake:* I asked the arm for its temperatures while it was drawing. Nothing happened, but two programs on one cable can make it stop. While it draws, only the page is asked.
+
+**26 Dec, 15:22 to 16:00: a platypus and a shark** (said on the page, drawn with Send, filmed with a phone)
+
+| Drawing | Lines on the page | Drawn again | Bumps | Off its line | Extra ink a line | Stray ink |
+|---|---|---|---|---|---|---|
+| platypus, 15:22 | 23 of 23 | 1 | 0.34 mm | 0.94 mm | 11.7 mm | 0 |
+| shark, 15:58 | 16 of 16 | 1 | 0.34 mm | 0.95 mm | 12.4 mm | 0 |
+
+- *The settled landing holds:* with the third dog that is 63 of 63 lines on the page, 3 of them drawn twice. The bumps are as big as before.
+- *The iPad had moved 16 mm* between the two. The check before drawing saw it. Two calibrations: the first came back to its first tap 1.0 mm beside and 1.7 mm in height, the second 0.6 and 0.8 mm. The second one was used.
+- *The videos:* the phone's film is held still on the iPad's tags, 12 times as fast, then the close-up at the end. If the crop reaches above the film's edge, the arm gets a smear there: crop lower.
+- *My mistake:* the screen was not being recorded when the platypus was drawn, because I was waiting for a go that had been given. Its video starts with the real voice and the real sketch on a plain card instead of the page.
