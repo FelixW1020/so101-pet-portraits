@@ -57,7 +57,8 @@ TILT_DRIFT = 8.0        # brush, deg: refuse strokes along which the pen's angle
 HANG, T_HANG, T_LAST = 0.2, 0.6, 0.4   # brush: stop this high (cm) for so long (s), while rig.py steers the height right, then touch
 T_ACROSS, T_DOWN, T_SETTLE, T_END, T_UP = 0.6, 0.9, 0.16, 0.10, 0.75
 LAND_CM_S, LAND_ZONE, LAND_ACC = 1.3, 0.3, 16.0      # iPad: speed at which the pencil meets the glass, how far (cm) above and below that holds, cm/s2
-SKIM, T_IN, T_OUT, RAMP_CM_S = 0.15, 0.45, 0.3, 1.5      # iPad: least press (cm) at which a line begins and ends; the rest is added and taken away on the way, in so many s and no faster than this
+T_STAND = 0.2           # iPad: s the pencil stands on the glass, pressed in, before the line starts. Moving off sooner, the iPad lost 7 of 43 lines; so, none of 12 (26 Dec)
+SKIM, T_IN, T_OUT, RAMP_CM_S = 0.15, 0.0, 0.3, 1.5      # iPad: least press (cm) at which a line begins and ends; the rest is added and taken away on the way, in so many s and no faster than this
 DRAW_DEG_S = 25.0       # joint speed limits; the arm has done 25 (arm.py's mean) and 53 (park's peak) before
 UPDOWN_DEG_S = 35.0
 TRAVEL_DEG_S = 45.0
@@ -320,10 +321,10 @@ def plan(ctrl, s: Setup | None = None, mode="paper", start=None, end=None, speed
     else:
         glass = s.surface > 0 and mode == "paper" and press > SKIM
         n = len(pts) - 1; a, b = (max(1, min(int(t * RATE), int(n * .45))) for t in (T_IN, T_OUT)); on, off = (max(SKIM, press - RAMP_CM_S * k / RATE / 1.875) for k in (a, b))
-        way = landing(up, -on) if glass else np.r_[up + (dn - up) * ease(slow(0, 1, T_DOWN)), [dn] * int(T_SETTLE * RATE)]
+        way = np.r_[landing(up, -on), [-on] * int(T_STAND * RATE)] if glass else np.r_[up + (dn - up) * ease(slow(0, 1, T_DOWN)), [dn] * int(T_SETTLE * RATE)]
         add("down", pts[0], way[1:])
     n_end = int(T_END * RATE)
-    if not brush and glass:                               # press in and let go while the line is already moving: standing still leaves a hook
+    if not brush and glass:                               # let go while the line is still moving: standing still leaves a hook
         deep = np.full(n, press); deep[:a] = on + (press - on) * ease(a)[1:]; deep[n - b:] = press - (press - off) * ease(b)[1:]; add("draw", pts[1:], -deep)
         add("up", pts[-1], -off + (up + off) * ease(slow(2, 3, T_UP))[1:])
     else:

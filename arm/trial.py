@@ -24,6 +24,11 @@ LINES = HERE.parent / "runs/speech/said/1226_122123/strokes.npy"      # the dog 
 PICK = [0, 2, 9, 12, 15, 16]                                          # side, ear, half an eye, chin, forehead, inside of an ear
 #            press cm, mm/s, mm/s2 in curves, how much of an error is corrected at once
 SETTINGS = {"new": (.65, 36, 60, .6), "gentle": (.65, 36, 60, .2), "slow": (.65, 18, 60, .6), "fast": (.65, 36, 150, .6), "light": (.55, 36, 60, .6), "again": (.65, 36, 60, .6)}
+LANDINGS = {"moving": (0.45, 0.0), "short": (0.0, 0.0), "half": (0.2, 0.1)}      # T_IN, T_STAND (s): how much is pressed before the line starts. `moving` begins at 2.9 mm and lost lines
+SETTINGS |= {k: SETTINGS["new"] for k in LANDINGS}; FIRST = list(SETTINGS)[:6]
+
+
+OLD = draw.T_IN, draw.T_STAND
 
 
 def lines(s, press, speed, acc):
@@ -43,7 +48,7 @@ def lines(s, press, speed, acc):
 def go(rig, cam, R, names, out, say=print):
     rows = {}
     for name in names:
-        press, speed, acc, part = SETTINGS[name]; n = steady.numbers(); n[0], n[2], n[11] = part, part / 2, press; rig.steady = n; k = lines(rig.s, press, speed, acc); again = []
+        press, speed, acc, part = SETTINGS[name]; n = steady.numbers(); n[0], n[2], n[11] = part, part / 2, press; draw.T_IN, draw.T_STAND = LANDINGS.get(name, OLD); rig.steady = n; k = lines(rig.s, press, speed, acc); again = []
         o = out / name; o.mkdir(parents=True); book = R.Book(o, rig.s, dict(name=f"trial {name}", steady=n.tolist(), speed=speed, acc=acc)); rig.lifted = None
         R.session(rig, [t for _, t in k], [c for c, _ in k], [{}] * len(k), dict(name=f"trial {name}"), book, cam, say=lambda *t: again.append(t) if "once more" in str(t[0]) else None); book.save()
         rows[name] = bumps.table(o); say(bumps.say(name, rows[name]) + f" | drawn again {len(again)}")
@@ -74,7 +79,7 @@ def test():
         deep.append(-min(r.height(q) for q in tr.raw)); d = tr.phase == "draw"; Pad.ink.append(np.round(tr.want[d][:, :2] * 80) / 80); r.rows = [(0.0, "draw", tr.deg[0].tolist(), tr.deg[0].tolist(), tr.deg[0].tolist(), None)] * 3; return shot(), None
     r.stroke, r.goto = stroke, lambda *a, **k: None; said = []
     rows = go(r, Pad, R, list(SETTINGS), Path(tempfile.mkdtemp()), say=lambda t: (said.append(t), print("  ", t)))
-    for name, yes, more in (("every setting draws six lines", [len(v) for v in rows.values()] == [6] * 6, ""), ("no goal deeper than allowed", max(deep) < steady.DEEPEST + .04, f"{max(deep) * 10:.1f} mm"), ("stairs are measured", all(.2 < np.nanmean([x['bumps'] for x in v]) < .8 for v in rows.values()), "")):
+    for name, yes, more in (("every setting draws six lines", [len(v) for v in rows.values()] == [6] * len(SETTINGS), ""), ("no goal deeper than allowed", max(deep) < steady.DEEPEST + .04, f"{max(deep) * 10:.1f} mm"), ("stairs are measured", all(.2 < np.nanmean([x['bumps'] for x in v]) < .8 for v in rows.values()), "")):
         good &= yes; print(f"  {'pass' if yes else 'FAIL'}  {name}  {more}")
     sys.exit(not good)
 
@@ -86,7 +91,7 @@ def main():
         sys.exit("This moves the arm. It needs --i-may-move-the-arm, and Felix's go-ahead. Nothing was sent.\n\n" + __doc__)
     import rig as R
     from ipad import Screen
-    names = [a for a in sys.argv[1:] if a in SETTINGS] or list(SETTINGS); s = steady.setup()
+    names = [a for a in sys.argv[1:] if a in SETTINGS] or FIRST; s = steady.setup()
     if not (s.pen_measured and s.paper_measured and s.paper_measured[:16] >= s.pen_measured):
         sys.exit("`rig.py touch --ipad` first.")
     cam = Screen(); cam.clear("trial")

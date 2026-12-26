@@ -639,3 +639,32 @@ Felix found the dog too bumpy and asked for a redo. All numbers are from the raw
 `trial.py` draws the same six lines with five settings, the first one twice, and measures them.
 
 *My mistakes:* I ended the recording of the platypus in the middle of the drawing because I took the arm to be idle without checking. And the pencil fell asleep once in a break of 15 minutes, which cost two calibrations: tap it first.
+
+**26 Dec, 13:48 to 14:20: the landing settled on the real arm, and a third dog** (`arm/trial.py`, `arm/draw.py`)
+
+New calibration first: five taps within 0.1 mm of a plane, the first point again 0.1 mm off. Then the same six dog lines per setting, raw ink, one run each:
+
+| Setting | Bumps | Off its line | Extra ink a line | Drawn again |
+|---|---|---|---|---|
+| new: 6.5 mm of press, line starts at 2.9 mm | 0.28 mm | 1.13 mm | 8.5 mm | 3 |
+| the same again | 0.31 mm | 1.04 mm | 10.3 mm | 0 |
+| gentle: a third of the correction at once | 0.33 mm | 1.12 mm | 7.7 mm | 0 |
+| slow: 18 mm/s | 0.29 mm | 1.03 mm | 12.3 mm | 2 |
+| fast: curves at 150 mm/s2 | 0.28 mm | 1.02 mm | 6.6 mm | 2 |
+| light: 5.5 mm of press | 0.29 mm | 1.12 mm | 9.8 mm | 0 |
+| **firm: fully pressed in for 0.2 s before the line starts** | 0.34 mm | 0.97 mm | 11.6 mm | **0** |
+| firm again | 0.31 mm | 1.00 mm | 10.3 mm | **0** |
+
+- *No setting changes the bumps* by more than chance (the same setting twice: 0.28 and 0.31).
+- *Moving off before the pencil is pressed in* was my idea of the noon break, and it loses lines: 7 of 43 tries. It makes two or three taps of 0.03 s, and then the iPad feels nothing. Pressed in first: 0 of 12. That is the standard now.
+- *The filmed dog with it* (24 lines, all on the page, no streak, 1 line drawn again):
+
+| Whole dog, 24 lines | Bumps | Off its line | Extra ink a line | Drawn again |
+|---|---|---|---|---|
+| first (7 mm of press) | 0.32 mm | 1.36 mm | 12.9 mm | 3 |
+| second (7 mm) | 0.32 mm | 1.38 mm | 11.2 mm | 8, one line missing |
+| third (6.5 mm, firm) | 0.31 mm | 1.17 mm | 11.6 mm | 1 |
+
+- **Not smoother.** On the six lines of the trial the bumps had looked a quarter smaller than in the morning. On the whole dog that is gone: 6 lines are better than in both earlier dogs, 6 are worse. Six lines were too few to promise anything.
+- *What is left to try:* many of the ticks sit where one line ends and the next begins. Drawing lines whose ends meet in one go, without lifting, would take most of those landings away.
+- *My mistake:* I asked the arm for its temperatures while it was drawing. Nothing happened, but two programs on one cable can make it stop. While it draws, only the page is asked.
