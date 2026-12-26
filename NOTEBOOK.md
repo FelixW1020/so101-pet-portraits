@@ -568,6 +568,7 @@ Only lines that left ink are counted. One drawing each, and the fox was also one
 - Several degrees of correction lifted the goal by 2 mm near the arm (part of the cat's ear is missing). The goal is now put back to its planned depth.
 - **The pencil hops as it lands,** and sometimes the iPad feels nothing afterwards: three lines of the cat left no ink. A line with less than half its ink is now drawn again, twice at most. That saved 3 of 31 lines of the last fox. A softer landing would be the real cure: not tried.
 - The iPad reloaded its page by itself at 00:25, and the arm rightly refused to start. The iPad had moved by 1 mm.
+- **Trial 1 aimed up to 9.1 mm under the glass, 8 mm being allowed:** my limit was set at 9. Nothing was damaged. The later drawings stayed at 7.1 or less, and the limit is now 7.9.
 - One gripper reading of 56 C was a glitch; six more said 45.
 
 *Left:* small stairs on slanted lines, square eyes, 88 pieces for 31 lines.

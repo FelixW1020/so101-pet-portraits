@@ -36,7 +36,7 @@ LOW = np.array([0,     0,    0,   0,    0, 0, 0, 0,                      .3,    
 HIGH = np.array([1.2,  15,   1.2, 15,   .8, .8, 1.5, .8,                 6,          .16,   1.6,         .7])
 OFF = np.array([0,     0,    0,   0,    0, 0, 0, 0,                      1.0,        0,     0,           .6])       # what the arm did until 26 Dec
 MOST_CM, MOST_DEG = 1.5, 5.5     # the most the pull may add up to sideways, and the most any joint's goal may be moved
-DEEPEST = 0.9                    # cm under first touch: no goal deeper than this, 1 mm above rig.py's floor
+DEEPEST = 0.75                   # cm under first touch: no goal deeper than this (0.4 mm of rounding aside). Felix allowed 0.8
 
 
 def nudge(rest, off, speed, depth, M, out, n):
