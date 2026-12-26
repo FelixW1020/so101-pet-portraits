@@ -7,6 +7,7 @@ demonstrations. (Until 24 December the plan was to start from a photo.)
 
 "I want you to draw a penguin." Blue is the drawing asked for, black is what the pencil drew. Videos with sound, from the sentence to the finished drawing: [the penguin](docs/video/penguin_with_voice.mp4)
 (27 s) and [a tiger](docs/video/tiger_with_voice.mp4) (30 s). The drawing itself is shown 12 times faster.
+All five filmed drawings in full quality, upright: [penguin, tiger, dog, platypus and shark](https://github.com/FelixW1020/so101-pet-portraits/releases/tag/videos).
 
 ![the arm draws a white fox on the iPad, sped up](docs/img/17_white_fox.gif)
 
