@@ -8,6 +8,8 @@
     $PY rig.py photo-pose ...                   # out of the camera's way
     $PY rig.py release ...                      # open the jaws (hold the marker)
     $PY rig.py park    ...                      # fold up and switch the motors off (marker out first)
+    $PY rig.py upright ...                      # marker stays in: stand up, its tip high above the arm's own base, and hold
+    $PY rig.py fold    ...                      # marker stays in: from `upright` fold back and switch the motors off. The tip ends 13 cm BEHIND the base, 39 cm up
 
 draw.py's `air` and `paper` call run() below. The motor driver, the unfolding and the grip are the
 Geometry Dash project's arm.py (tested on this arm), imported and not changed.
@@ -52,6 +54,7 @@ import geom  # noqa: E402
 from page import SIZE, Setup  # noqa: E402
 
 ARM = geom.kin.ARM
+UPRIGHT = (0.0, -96.0, 72.0, -70.0, geom.ROLL)      # deg. Marker tip about 45 cm up and 3 cm in front of the base
 BEHIND = 110            # motor units (9.7 deg). At rest the elbow alone sits up to 5 deg off its goal
 LOAD_TOUCH = 200        # 0.1 % units: load jump that stops a slow touch-down. With nothing touched, gear friction turning round swings the shoulder's
 #                         and elbow's by 88 to 160 (24 Dec, real arm: 60 and then 120 stopped good touch-downs). The elbow holds the arm up with
@@ -84,7 +87,7 @@ BACK = 171              # motor units (15 deg): the most a stop may move one joi
 JUMP = 17               # motor units (1.5 deg) a joint may move between two readings beyond what its goal did
 HIGH = {"down": 0.8, "draw": 1.2}      # cm the encoders may see the tip above its plan. A loose elbow alone gives 0.8 in a line
 LATE = 0.04             # s the loop may fall behind and still catch up; more than that shifts the rest of the path
-NO_LIFT = ("grip", "release", "park")      # a stop here only holds: hands at the jaws, or the arm folded
+NO_LIFT = ("grip", "release", "park", "upright", "fold")      # a stop here only holds: hands at the jaws, or the arm folded
 AGAIN = 2               # times a line is drawn again if the iPad shows less than half of it
 TRAIL = 4               # ticks (80 ms) by which the arm trails its goals
 SPARE = 2.5             # s added to the longest way between two strokes, for the photo
@@ -746,7 +749,7 @@ def run(trajs, s: Setup, a, ctrls, metas, info):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["handoff", "grip", "point", "touch", "photo-pose", "release", "park", "status"])
+    ap.add_argument("cmd", choices=["handoff", "grip", "point", "touch", "photo-pose", "release", "park", "upright", "fold", "status"])
     ap.add_argument("what", nargs="?", help="for point: P1 or P2")
     ap.add_argument("--ipad", action="store_true", help="touch: the iPad says when and where it was touched")
     ap.add_argument("--i-may-move-the-arm", action="store_true")
@@ -792,6 +795,11 @@ def main():
             rig.goto(draw.photo_pose(s), "to the photo pose")
         elif a.cmd == "point":
             point(rig, a.what)
+        elif a.cmd == "upright":
+            rig.pen = bool(s.pen_measured)
+            rig.goto(np.array(UPRIGHT), "upright"); print("Upright, holding, the marker still in.")
+        elif a.cmd == "fold":
+            fold(rig); print("Folded, motors off, the marker still in.")
         elif a.cmd == "park":
             if input("Is the marker OUT of the jaws? (yes/no) ").strip().lower() != "yes":
                 raise Stop("take the marker out first: `handoff`, `release`")
@@ -802,6 +810,20 @@ def main():
         rig.arm.bus.disconnect(disable_torque=False)
         if screen:
             screen.close()
+
+
+def fold(rig):
+    """From `upright` back onto the arm's own stops, jaws untouched, then the motors off. Only from there: the way was worked out from there."""
+    a = geom.unraw(rig.goal5())
+    if np.abs(a - UPRIGHT)[:4].max() > 3:
+        raise Stop("`upright` first")
+    rest = json.loads((Path.home() / "so101/configs/rest_pose.json").read_text())
+    end = np.r_[geom.unraw([rest[j] for j in ARM])[:4], a[4]]
+    path = draw.travel(a, end, limit=20.0)
+    rig.follow(geom.raw(path), ["fold"] * len(path), 10.0, watch=False)
+    if not rig.arrived():
+        raise Stop("the arm is not where it should be: still holding")
+    rig.arm.bus.disable_torque(num_retry=3)
 
 
 def point(rig, name):

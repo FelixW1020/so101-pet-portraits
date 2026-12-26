@@ -3,9 +3,14 @@
 Work in progress. The goal: **say an animal out loud, and a low-cost SO-101 robot arm draws it**, without anyone recording drawing
 demonstrations. (Until 24 December the plan was to start from a photo.)
 
+[![the finished penguin on the page, and the arm above the iPad that shows it](docs/img/18_penguin.jpg)](docs/video/penguin_with_voice.mp4)
+
+"I want you to draw a penguin." Blue is the drawing asked for, black is what the pencil drew. Videos with sound, from the sentence to the finished drawing: [the penguin](docs/video/penguin_with_voice.mp4)
+(27 s) and [a tiger](docs/video/tiger_with_voice.mp4) (30 s). The drawing itself is shown 12 times faster.
+
 ![the arm draws a white fox on the iPad, sped up](docs/img/17_white_fox.gif)
 
-Asked for by voice: "a white fox", 26 December, sped up about 20 times. Videos: [close-up](docs/video/white_fox_closeup.mp4) and [whole arm](docs/video/white_fox_timelapse.mp4) (9 times
+Asked for by voice as well: "a white fox", 26 December, sped up about 20 times. Videos: [close-up](docs/video/white_fox_closeup.mp4) and [whole arm](docs/video/white_fox_timelapse.mp4) (9 times
 faster), [full length](docs/video/white_fox_full_length.mp4) (4 min), [the first try](docs/video/white_fox_first_try_timelapse.mp4) before the correction, and
 ["a cat"](docs/video/cat_timelapse.mp4), where three lines left no ink.
 
@@ -40,7 +45,7 @@ times faster. The whole evening, mistakes included, is at the end of the [notebo
    (21M weights) trained on the same drawings makes a guess, usually a poor one.
 3. **Finding the iPad** ([ipad/](ipad), [arm/ipad.py](arm/ipad.py)): the camera sees six ArUco tags on the screen, then the
    arm taps five points and the iPad reports where each tap landed.
-4. **Drawing** ([arm/](arm)): the sketch is shown first, and the arm moves only after a yes and a typed "go" ([speech/talk.py](speech/talk.py)). The iPad
+4. **Drawing** ([arm/](arm)): the sketch is shown first, and the arm moves only after a click on Send ([live/](live)), or a typed "go" ([speech/talk.py](speech/talk.py)). The iPad
    records every stroke.
 5. **Learning**: compare what was asked with what was drawn, and correct the next drawing. A JEPA world model
    ([model.py](model.py)) competes here with plain calibrations.

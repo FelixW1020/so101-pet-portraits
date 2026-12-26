@@ -599,3 +599,13 @@ Spoken requests drawn so far: four (fox, cat, tiger, penguin) of the five planne
   2 of 20 sentences too early, found by comparing old and new on every recording. Now 180 sentences in three levels of noise: none missed, none cut short.
 - *A stray line above the tiger's ear:* the pencil dragged about 1 cm on the glass while lifting off. Not fixed yet; the next thing to look at, with the hop at landing.
 - *Films of the screen:* `live/record.swift` records one window and the microphone, nothing else. A window behind others stops being painted, so the page has to stay in front: the tiger's last four lines are missing on the film of the page.
+
+**26 Dec, 01:35 to 02:20: the two videos, and folding the arm with the pencil in**
+
+- *The videos* (`docs/video/penguin_with_voice.mp4`, `tiger_with_voice.mp4`) put the film of the page beside a phone's film of the arm. The two were lined up by their sound. What was changed in them: speed (2 and 12 times, written in the
+  picture; the sentence 15 % faster), the loudness of the voice, and the start of the page, where an older drawing or the calibration's dots were painted over in grey. The first second is a still of the finished drawing. In the tiger's
+  video the page stands still at line 26 of 30 for the last two seconds.
+- *Folding with the pencil in* (`rig.py upright`, then `rig.py fold`): the old `park` wanted the pencil out, which means taking the tape off, and it moves the jaws. `upright` only lifts the tip, to 45 cm above the arm's own base.
+  `fold` goes back onto the arm's own stops and switches the motors off, jaws untouched. The pencil then ends behind the base (worked out: 9 to 13 cm, about 40 cm up), so it needs free space there. Used once on the real arm, without trouble. After it the jaws
+  read 1372 instead of 1331, a little looser: calibrate again before the next drawing.
+- *My mistake:* the change of 01:39 went to GitHub while the page's own check was failing. The check had been given a film from before the iPad was moved. With a film of the same night all 25 checks pass, without any change to the code.

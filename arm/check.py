@@ -351,6 +351,13 @@ def rig_check():
     # 9. the way from the handoff pose, and pointing at the crosses
     r, b = fresh(); f, l, h, p = m.HANDOFF
     r.goto(np.r_[geom.kin.solve(f, l, h, p), geom.ROLL], "handoff"); r.goto(draw.photo_pose(r.s), "back")
+    r.goto(np.r_[geom.kin.solve(f, l, h, p), geom.ROLL], "handoff"); n = len(r.rows); r.goto(np.array(R.UPRIGHT), "upright"); tip = geom.pen_tip(np.array([x[3] for x in r.rows[n:]]), r.s.pen)[0]
+    ok("upright with the marker in", tip[:, 2].min() > 14 and tip[-1, 2] > 40 and tip[:, 0].min() > 0, f"tip never under {tip[:, 2].min():.0f} cm, ends {tip[-1, 2]:.0f} cm up, {tip[-1, 0]:.0f} cm in front of the base")
+    import copy as _c
+    r2, b2 = fresh(); why = R.guarded(r2, lambda: R.fold(r2), lift=False); ok("no folding from elsewhere", why == "stopped", "")
+    jaws = r.arm.goal["gripper"]; off = []; b.disable_torque = lambda *x, **k: off.append(1); n = len(r.rows); R.fold(r); tip = geom.pen_tip(np.array([x[3] for x in r.rows[n:]]), r.s.pen)[0]
+    ok("folding, then the motors off", off == [1] and r.arm.goal["gripper"] == jaws and tip[:, 2].min() > 35, f"tip never under {tip[:, 2].min():.0f} cm, {-tip[:, 0].min():.0f} cm behind the base; jaws untouched")
+    r, b = fresh(); r.goto(np.array(R.UPRIGHT), "upright"); r.goto(draw.photo_pose(r.s), "back")
     for name in ("P1", "P2"):
         R.point(r, name)
         from photo import CROSSES
