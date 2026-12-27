@@ -1,0 +1,124 @@
+[
+ {
+  "animal": "white_fox",
+  "name": "White fox",
+  "said": "a white fox",
+  "lines": 31,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/white_fox/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/white_fox/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/white_fox/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/white_fox/table_camera.jpg"
+  ],
+  "video": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/video/white_fox_closeup.mp4"
+ },
+ {
+  "animal": "cat",
+  "name": "Cat",
+  "said": "a cat",
+  "lines": 20,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/cat/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/cat/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/cat/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/cat/table_camera.jpg"
+  ],
+  "video": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/video/cat_timelapse.mp4"
+ },
+ {
+  "animal": "tiger",
+  "name": "Tiger",
+  "said": "I want you to draw a tiger.",
+  "lines": 30,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/tiger/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/tiger/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/tiger/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/tiger/photo.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/tiger/cover.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/tiger/page.jpg"
+  ],
+  "video": "https://github.com/FelixW1020/so101-pet-portraits/releases/download/videos/tiger.mp4"
+ },
+ {
+  "animal": "penguin",
+  "name": "Penguin",
+  "said": "I want you to draw a penguin.",
+  "lines": 21,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/penguin/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/penguin/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/penguin/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/penguin/photo.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/penguin/cover.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/penguin/page.jpg"
+  ],
+  "video": "https://github.com/FelixW1020/so101-pet-portraits/releases/download/videos/penguin.mp4"
+ },
+ {
+  "animal": "dog",
+  "name": "Dog",
+  "said": "Draw a dog.",
+  "lines": 24,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/dog/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/dog/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/dog/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/dog/photo.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/dog/photo_close.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/dog/cover.jpg"
+  ],
+  "video": "https://github.com/FelixW1020/so101-pet-portraits/releases/download/videos/dog.mp4"
+ },
+ {
+  "animal": "platypus",
+  "name": "Platypus",
+  "said": "Draw a platypus.",
+  "lines": 23,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/platypus/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/platypus/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/platypus/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/platypus/photo.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/platypus/photo_close.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/platypus/cover.jpg"
+  ],
+  "video": "https://github.com/FelixW1020/so101-pet-portraits/releases/download/videos/platypus.mp4"
+ },
+ {
+  "animal": "shark",
+  "name": "Shark",
+  "said": "Draw a shark.",
+  "lines": 16,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/shark/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/shark/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/shark/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/shark/photo.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/shark/photo_close.jpg",
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/shark/cover.jpg"
+  ],
+  "video": "https://github.com/FelixW1020/so101-pet-portraits/releases/download/videos/shark.mp4"
+ },
+ {
+  "animal": "kangaroo",
+  "name": "Kangaroo",
+  "said": "a kangaroo",
+  "lines": 31,
+  "date": "2026-12-26",
+  "drawing_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/kangaroo/drawing.svg",
+  "drawing_png": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/kangaroo/drawing.png",
+  "sketch_svg": "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/kangaroo/sketch.svg",
+  "pictures": [
+   "https://raw.githubusercontent.com/FelixW1020/so101-pet-portraits/main/docs/animals/kangaroo/table_camera.jpg"
+  ],
+  "video": null
+ }
+]

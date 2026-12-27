@@ -9,6 +9,10 @@ demonstrations. (Until 24 December the plan was to start from a photo.)
 (27 s) and [a tiger](docs/video/tiger_with_voice.mp4) (30 s). The drawing itself is shown 12 times faster.
 All five filmed drawings in full quality, upright: [penguin, tiger, dog, platypus and shark](https://github.com/FelixW1020/so101-pet-portraits/releases/tag/videos).
 
+[![eight animals drawn by the arm](docs/animals/all.png)](docs/animals)
+
+Eight animals so far, each with its raw ink, the sketch asked for and pictures: [docs/animals](docs/animals).
+
 ![the arm draws a white fox on the iPad, sped up](docs/img/17_white_fox.gif)
 
 Asked for by voice as well: "a white fox", 26 December, sped up about 20 times. Videos: [close-up](docs/video/white_fox_closeup.mp4) and [whole arm](docs/video/white_fox_timelapse.mp4) (9 times

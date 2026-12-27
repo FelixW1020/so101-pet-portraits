@@ -681,3 +681,9 @@ New calibration first: five taps within 0.1 mm of a plane, the first point again
 - *The videos:* the phone's film is held still on the iPad's tags, 12 times as fast, then the close-up at the end. If the crop reaches above the film's edge, the arm gets a smear there: crop lower.
 - *My mistake:* the screen was not being recorded when the platypus was drawn, because I was waiting for a go that had been given. Its video starts with the real voice and the real sketch on a plain card instead of the page.
 - *Cleared up:* the five finished videos are in the release `videos`. The raw films of 24 to 26 December were taken off the Mac, except the table camera's film of the shark, which `live/check.js` can use. The strokes, the ink and the arm's logs of every drawing are still there.
+
+**26 Dec, 21:25 to 21:35: a kangaroo** (31 of 31 lines, 1 drawn again, nothing recorded on purpose)
+
+- *Calibration:* the iPad had moved 8 mm. The arm came back to its first tap 0.3 mm beside, but the touches lie 2.1 mm off a flat plane, twice in a row (0.6 mm before the shark). Something may lie under the iPad.
+- *Result:* bumps 0.35 mm, 1.26 mm off its line (the shark: 0.34 and 0.95), no stray ink. Two lines have a gap, 33 % and 14 % of their length.
+- *All animals in one place:* [docs/animals](docs/animals) has the raw ink, the sketch and the pictures of all eight.
